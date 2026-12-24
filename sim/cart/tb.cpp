@@ -34,11 +34,23 @@ int main(int n,char**v){
   std::string d=v[1],what=v[2];int frames=atoi(v[3]);
   for(int i=0;i<32768;i++)ram[i]=(i&32)?0xFFFF:0;
   load(d+"/std_C64.bin",0x10000);load(d+"/chargen.bin",0x14000);
-  if(what=="geo")crt_none(1);else if(what=="none")crt_none(0);
+  int reu=what=="reu1"?1:what=="reu2"?2:0;
+  if(what=="geo")crt_none(1);else if(what=="none"||reu)crt_none(0);
   else{FILE*h=fopen(v[2],"rb");if(!h){printf("no file\n");return 1;}int c;while((c=fgetc(h))!=EOF)file.push_back(c);fclose(h);
     int r=crt_load(file.size());printf("crt_load: %d (type %d), %zu writes to the core's registers\n",r,crt_type(),regs.size());if(r){crt_none(0);}}
   auto*t=new Vc64_machine;t->reset=1;t->ntsc=0;t->iec_data_i=t->iec_clk_i=1;t->cass_sense=t->cass_read=1;t->sid_digifix=1;t->sid_filter=3;
-  t->cart_id=255;t->cart_exrom=t->cart_game=1;
+  t->cart_id=255;t->cart_exrom=t->cart_game=1;t->reu_cfg=reu;
+  // for the REU: a routine at C000 that fills C100-C10F, stashes them at the REU's 012345 (1F2345 with 2 MB),
+  // clears them, fetches them back, and keeps the REU's status at C200 and its address's top byte at C201
+  static const uint8_t ml[]={
+    0xA2,0x0F, 0x8A, 0x09,0xA0, 0x9D,0x00,0xC1, 0xCA, 0x10,0xF7,         // C000 fill
+    0xA2,0x08, 0xBD,0x40,0xC0, 0x9D,0x02,0xDF, 0xCA, 0x10,0xF7,          // C00B the registers 2-10
+    0xA9,0xB0, 0x8D,0x01,0xDF,                                           // C016 stash (now, addresses kept)
+    0xA2,0x0F, 0xA9,0x00, 0x9D,0x00,0xC1, 0xCA, 0x10,0xFA,               // C01B clear
+    0xA9,0xB1, 0x8D,0x01,0xDF,                                           // C025 fetch
+    0xAD,0x00,0xDF, 0x8D,0x00,0xC2, 0xAD,0x06,0xDF, 0x8D,0x01,0xC2, 0x60 };  // C02A status, bank; RTS
+  if(reu){for(unsigned i=0;i<sizeof ml;i++)poke(0xC000+i,ml[i]);
+    const uint8_t tab[9]={0x00,0xC1, 0x45,0x23,(uint8_t)(reu==2?0x1F:0x01), 0x10,0x00, 0x00,0x00};for(int i=0;i<9;i++)poke(0xC040+i,tab[i]);}
   long c=0,bad=0;int f=0,vs=0,step=0,wait=0;uint32_t pa=0;uint16_t pd=0;size_t ri=0;
   while(f<frames){
     t->sram_din=ram[t->sram_a];
@@ -67,10 +79,16 @@ int main(int n,char**v){
         case 6: if(ready()){type("POKE57342,4\r");step++;wait=8;}break;
         case 7: if(ready()){type("?PEEK(56832)\r");step++;wait=8;}break;
         case 8: if(ready()){f=frames;}break; } }
+      if(reu){ if(wait>0)wait--; else switch(step){
+        case 0: if(ready()){type("SYS49152\r");step++;wait=8;}break;
+        case 1: if(ready()){f=frames;}break; } }
     }
     vs=t->vsync;
   }
   printf("screen memory:");for(int i=0;i<12;i++)printf(" %02X",peek(0x400+i));printf("\n");screen();
+  if(reu){int at=0x200000+(reu==2?0x1F2345:0x012345);
+    printf("C100:");for(int i=0;i<16;i++)printf(" %02X",peek(0xC100+i));printf("\nthe REU's memory in the SRAM at %06X:",at);for(int i=0;i<16;i++)printf(" %02X",peek(at+i));
+    printf("\nstatus %02X (40: done, no error), address's top byte %02X\n",peek(0xC200),peek(0xC201));}
   if(what=="geo")printf("GeoRAM in the SRAM: block 3 byte 0 = %d, block 4 byte 0 = %d\n",peek(0x200000+3*256),peek(0x200000+4*256));
   printf("%d frames; SRAM rules broken: %ld\n",f,bad);
 }

@@ -32,7 +32,8 @@ static char prog[PATH_LEN];      // the program last loaded (a .prg)
 static char disk[PATH_LEN];      // the disk in the drive (a .d64 or .g64)
 static char cart[PATH_LEN];      // the cartridge in the port (a .crt)
 static char tape[PATH_LEN];      // the tape in the recorder (a .tap)
-static uint8_t georam;           // a 2 MB GeoRAM in the port when no cartridge is
+static uint8_t georam;           // in the port when no cartridge is: 0 nothing, 1 a 2 MB GeoRAM, 2 a 512 KB REU, 3 a 2 MB REU
+static const char *const exp_names[4] = { "none", "GeoRAM 2 MB", "REU 512 KB", "REU 2 MB" };
 static uint8_t drive_light = 1;  // the drive's light and track shown on the screen
 static uint8_t last_disk;        // the last thing started: 0 a program, 1 the disk, 2 the tape
 static char sysname[40];         // a folder of other ROMs in /c64/system (empty: the ones in /c64/system itself)
@@ -98,7 +99,7 @@ static const struct { const char *key; uint8_t *v; uint8_t max; } cfg_num[] = {
 	{ "job_x", &job[4], JOBS - 1 }, { "job_a", &job[5], JOBS - 1 }, { "job_start", &job[6], JOBS - 1 }, { "job_mode", &job[7], JOBS - 1 },
 	{ "aspect43", &aspect43, 1 }, { "scanlines", &scanlines, 3 }, { "crt_mask", &crt_mask, 2 }, { "composite_blend", &cblend, 1 },
 	{ "lowpass", &lowpass, 2 }, { "hdmi_audio", &hdmi_audio, 1 }, { "autoload", &autoload, 1 },
-	{ "last_was_disk", &last_disk, 2 }, { "drive_light", &drive_light, 1 }, { "georam", &georam, 1 },
+	{ "last_was_disk", &last_disk, 2 }, { "drive_light", &drive_light, 1 }, { "expansion", &georam, 3 },
 	{ "keys_by_character", &kb_chars, 1 }, { "pc_keyboard_us", &kb_pc_us, 1 },
 };
 #define CFG_NUMS (sizeof(cfg_num) / sizeof(cfg_num[0]))
@@ -464,8 +465,10 @@ static __attribute__((noinline)) int cart_apply(void)
 {
 	static FIL f;
 	FILINFO fi;
+	// (the REU is the core's own: there with no cartridge, gone with one)
+	c64_cfg5 = (c64_cfg5 & ~0xC0) | (!cart[0] && georam >= 2 ? (georam - 1) << 6 : 0); CORE_CFG5 = c64_cfg5;
 	if (cart[0] && cart_in == 1) return 1;
-	if (!cart[0]) { if (cart_in != 2) crt_none(georam); cart_in = 2; return 1; }
+	if (!cart[0]) { if (cart_in != 2) crt_none(georam == 1); cart_in = 2; return 1; }
 	int r = CRT_READ;
 	if (f_stat(cart, &fi) == FR_OK && f_open(&f, cart, FA_READ) == FR_OK) {
 		crt_f = &f;
@@ -474,7 +477,8 @@ static __attribute__((noinline)) int cart_apply(void)
 		sram_wait();
 	}
 	if (r == CRT_OK) { cart_in = 1; return 1; }
-	crt_none(georam); cart_in = 2; cart[0] = 0;
+	crt_none(georam == 1); cart_in = 2; cart[0] = 0;
+	c64_cfg5 = (c64_cfg5 & ~0xC0) | (georam >= 2 ? (georam - 1) << 6 : 0); CORE_CFG5 = c64_cfg5;
 	if (r == CRT_TYPE) snprintf_(status_msg, sizeof(status_msg), "Cartridge type %d isn't known", crt_type());
 	else strlcpy_(status_msg, r == CRT_NOT ? "Not a cartridge file" : r == CRT_BIG ? "Cartridge bigger than 1 MB" : "Can't read the cartridge", sizeof(status_msg));
 	return 0;
@@ -874,7 +878,7 @@ static void draw_menu(void)
 		osd_item(1 + MI_TAPE,  IC_TRACK, "Tape", menu_sel == MI_TAPE ? scrolled(tp, 18) : tp, menu_sel == MI_TAPE, 0);
 		osd_item(1 + MI_TAPERUN, IC_TRACK, "Load and run the tape", 0, menu_sel == MI_TAPERUN, 0);
 		if (!tape_in && menu_sel != MI_TAPERUN) osd_style(1 + MI_TAPERUN, ST_DIM);
-		const char *ct = cart[0] ? basename_(cart) : georam ? "GeoRAM" : "none";
+		const char *ct = cart[0] ? basename_(cart) : exp_names[georam];
 		osd_item(1 + MI_CART,  IC_CHIPSET, "Cartridge", menu_sel == MI_CART ? scrolled(ct, 18) : ct, menu_sel == MI_CART, 0);
 		osd_item(1 + MI_RESET, IC_RESET, "Reset the C64", 0, menu_sel == MI_RESET, 0);
 		osd_item(1 + MI_MACH,  IC_CHIPSET, "Machine", 0, menu_sel == MI_MACH, 0);
@@ -909,7 +913,7 @@ static void draw_menu(void)
 		osd_item(1 + HI_TSPEED, IC_CPU, "Turbo speed", tspeed_names[tspeed], menu_sel == HI_TSPEED, 1);
 		osd_item(1 + HI_MOUSE,  IC_JOYSTICK, "Mouse", mouse_names[mouse], menu_sel == HI_MOUSE, 1);
 		osd_item(1 + HI_LIGHT,  IC_FLOPPY, "Drive light", drive_light ? "on screen" : "off", menu_sel == HI_LIGHT, 1);
-		osd_item(1 + HI_GEO,    IC_CHIPSET, "GeoRAM", georam ? "2 MB" : "none", menu_sel == HI_GEO, 1);
+		osd_item(1 + HI_GEO,    IC_CHIPSET, "Expansion", exp_names[georam], menu_sel == HI_GEO, 1);
 		osd_item(1 + HI_RUN,    IC_FILE, "Run a program", autorun ? "when loaded" : "by hand", menu_sel == HI_RUN, 1);
 		osd_item(1 + HI_PAUSE,  IC_MACHINE, "Pause with the menu", pause_menu ? "on" : "off", menu_sel == HI_PAUSE, 1);
 		osd_item(1 + HI_AUTO,   IC_TRACK, "Start last game", autoload ? "on" : "off", menu_sel == HI_AUTO, 1);
@@ -1154,7 +1158,7 @@ static __attribute__((noinline)) void menu_key(int k)
 			case HI_TSPEED: tspeed = step3(tspeed, k); break;
 			case HI_MOUSE:  mouse = step3(mouse, k); break;
 			case HI_LIGHT:  drive_light = !drive_light; break;
-			case HI_GEO:    georam = !georam; cart_in = 0; mach_dirty = 1; break;
+			case HI_GEO:    georam = (georam + (k == MK_LEFT ? 3 : 1)) & 3; cart_in = 0; mach_dirty = 1; break;
 			case HI_RUN:    autorun = !autorun; break;
 			case HI_PAUSE:  pause_menu = !pause_menu; break;
 			case HI_AUTO:   autoload = !autoload; break;

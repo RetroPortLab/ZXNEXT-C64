@@ -20,5 +20,5 @@ out.append('`end_keywords')
 open('obj/drive_k.v','w').write('\n'.join(out))
 PY
 verilator --cc --exe --build -j 2 -O3 --x-assign fast --x-initial fast --savable -CFLAGS "-O3 -march=native" -Wno-fatal -Wno-lint -Wno-style -Wno-MULTIDRIVEN \
-  --top-module tb_drive -Mdir obj/v tb_drive.sv $R/c64_machine.sv ../obj/c64_k.v $R/c64/mos6526.v $R/c64/cartridge.v $R/c64/am29f040.sv sid_none.v $R/c1541/c1541_next.sv $R/c1541/c1541_logic.sv $R/c1541/c1541_direct_gcr.sv $R/c1541/lfsr.v obj/drive_k.v \
+  --top-module tb_drive -Mdir obj/v tb_drive.sv $R/c64_machine.sv ../obj/c64_k.v $R/c64/mos6526.v $R/c64/cartridge.v $R/c64/am29f040.sv $R/c64/reu.v sid_none.v $R/c1541/c1541_next.sv $R/c1541/c1541_logic.sv $R/c1541/c1541_direct_gcr.sv $R/c1541/lfsr.v obj/drive_k.v \
   "$PWD/tb.cpp" "$PWD/../../fw/d64.c" > obj/verilator.log 2>&1 || { grep -i -A3 "error" obj/verilator.log | head -30; exit 1; }

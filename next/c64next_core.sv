@@ -223,13 +223,14 @@ next_keyb keyb (.clk(clk_sys), .row_n(keyb_row_n), .col_n(keyb_col_n), .matrix(k
 reg  [31:0] cfg = 0, cfg2 = 0, cfg3 = 0, cfg4 = 0, cfg6 = 0, cfg8 = 0;
 reg         k_restore = 0;
 reg         k_cart = 0;
+reg   [1:0] k_reu = 0;             // core_cfg5[7:6]: a REU in the port: 1 512 KB, 2 2 MB
 reg   [3:0] k_tape = 4'b1000;      // (the player starts as a new tape does)
 reg  [7:0] cart_id = 8'd255;
 reg        cart_exrom = 1, cart_game = 1, cart_loading = 0, cart_bank_wr = 0;
 reg [17:0] cart_bank = 0;
 always @(posedge clk_sys) begin
 	cfg <= core_cfg; cfg2 <= core_cfg2; cfg3 <= core_cfg3; cfg4 <= core_cfg4; cfg6 <= core_cfg6;
-	cfg8 <= core_cfg8; k_restore <= core_cfg5[0]; k_cart <= core_cfg5[1]; k_tape <= core_cfg5[5:2];
+	cfg8 <= core_cfg8; k_restore <= core_cfg5[0]; k_cart <= core_cfg5[1]; k_tape <= core_cfg5[5:2]; k_reu <= core_cfg5[7:6];
 end
 
 wire md_en = cfg[19];
@@ -368,7 +369,7 @@ c64_machine c64
 	.drv_req(drv_req), .drv_we(drv_we), .drv_a(drv_a), .drv_d(drv_d), .drv_q(drv_q), .drv_ack(drv_ack),
 	.cart_id(cart_id), .cart_exrom(cart_exrom), .cart_game(cart_game), .cart_loading(cart_loading),
 	.cart_bank_wr(cart_bank_wr), .cart_bank_num(cart_bank[7:0]), .cart_bank_addr(cart_bank[15:8]), .cart_bank_hi(cart_bank[16]), .cart_bank_16k(cart_bank[17]),
-	.cart_button(k_cart),
+	.cart_button(k_cart), .reu_cfg(k_reu),
 	.cass_motor(cass_motor), .cass_write(), .cass_sense(~k_tape[0]), .cass_read(tape_read),
 	.host_req(h_req), .host_we(~dl_rd), .host_a(dl_addr), .host_d(dl_data), .host_be(2'b11), .host_q(h_q), .host_ack(h_ack),
 	.sram_a(sram_a), .sram_dout(sram_dout), .sram_drive(sram_dout_en), .sram_din(sram_din),

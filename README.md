@@ -1,8 +1,12 @@
-# NEXTC64 0.8
+# NEXTC64 0.9
 
 A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Retro Port Lab).
 
 **An early version.** It loads programs (.prg), disks (.d64 and .g64), cartridges (.crt) and tapes (.tap) from the SD card.
+
+## New in 0.9
+
+- A RAM Expansion Unit (REU), 512 KB or 2 MB: Machine page, **Expansion** (where the GeoRAM now is too).
 
 ## New in 0.8
 
@@ -11,7 +15,7 @@ A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Re
 ## New in 0.7
 
 - Cartridges. Put .crt files in `\c64\carts` and choose one with **Cartridge** in the menu: the C64 restarts with it plugged in. Game cartridges up to 1 MB (Ocean, Magic Desk, C64 Games System, EasyFlash and others) and utility cartridges (Action Replay, Final Cartridge, Epyx FastLoad and others).
-- A GeoRAM (2 MB) can be plugged in instead, on the Machine page.
+- A GeoRAM (2 MB) can be plugged in instead, on the Machine page (Expansion).
 
 ## New in 0.6
 
@@ -41,7 +45,7 @@ A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Re
 - **Load and run the tape**: restarts the C64, types `LOAD` and `RUN` for you and presses PLAY. The C64 waits a few seconds at FOUND, as a real one does; Space or the Commodore key skips the wait. For a game that loads more from the tape later, leave PLAY down, or press it from the menu when the game asks.
 - **Cartridge**: Enter chooses a .crt cartridge and restarts the C64 with it. Left takes it out. Right presses the cartridge's button (the freeze button of an Action Replay or Final Cartridge). The cartridge stays in, also the next time the core starts, until you take it out or start a program or a disk from the menu. What an EasyFlash cartridge saves is kept only until the core is left.
 - **Reset the C64**. The Next's Reset button does the same; held for two seconds it goes back to the Next.
-- **Machine**: the ROM set, PAL or NTSC, the VIC-II and CIA types, turbo, a 1351 mouse (a PS/2 mouse), the drive light on the screen, a GeoRAM, pause with the menu, and Start last game (the program, disk or tape you ran last). The disk that was in the drive is put back each time the core starts.
+- **Machine**: the ROM set, PAL or NTSC, the VIC-II and CIA types, turbo, a 1351 mouse (a PS/2 mouse), the drive light on the screen, an expansion (a 2 MB GeoRAM, or a 512 KB or 2 MB REU, in the port when no cartridge is), pause with the menu, and Start last game (the program, disk or tape you ran last). The disk that was in the drive is put back each time the core starts.
 - **Controls**: Mega Drive pads or Atari sticks, which port of the Next is player 1, whether player 1 is the C64's joystick 1 or 2, and which pad button does what (choose a job, then press the button).
 - **Keyboard**: keys that work as a joystick, and how the symbol keys are read.
 - **Picture**: HDMI at 720p, 576p (PAL) or 480p, the shape, border, colours, scanlines, a CRT mask (stripes or dots) and position, and what the VGA connector gives.
@@ -62,7 +66,7 @@ Settings are kept in `\c64\nextc64.cfg`.
 ## Credits
 
 - NEXTC64: Tyke (Retro Port Lab).
-- The C64: MiSTer's C64 core, from Peter Wendrich's FPGA64, with work by Sorgelig, Dar and others. Cartridges: L.C. Ashmore and Sorgelig. The tape player: Dar and Slingshot. The 1541: Dar, Sorgelig, Mark McDougall and Robin Wünderlich, with Gideon Zweijtzer's 6522. 6510: T65 by Daniel Wallner and others. CIA: Rayne and slingshot. The SID's filter: from Dag Lem's reDIP-SID.
+- The C64: MiSTer's C64 core, from Peter Wendrich's FPGA64, with work by Sorgelig, Dar and others. Cartridges: L.C. Ashmore and Sorgelig. The REU: Sorgelig. The tape player: Dar and Slingshot. The 1541: Dar, Sorgelig, Mark McDougall and Robin Wünderlich, with Gideon Zweijtzer's 6522. 6510: T65 by Daniel Wallner and others. CIA: Rayne and slingshot. The SID's filter: from Dag Lem's reDIP-SID.
 - Control processor: PicoRV32 by Claire Wolf. Files: FatFs by ChaN. HDMI: hdl-util's HDMI by Sameer Puri.
 - The picture on the cores screen: from a photo by Evan-Amos (public domain, Wikimedia Commons).
 

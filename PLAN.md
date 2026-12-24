@@ -2,7 +2,17 @@
 
 A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.3 was built in Vivado 2026.2 on 24 Dec 2026: timing met (worst slack +0.197 ns), 11,237 LUTs (54 %), 24.5 block RAM tiles, 24 DSPs, DRC with no errors; corever reads 0.03.00. It is on the Next's SD card (E:\\machines\\nextc64). Not yet tried on a Next.** (0.2 stopped in Vivado at once: a `default_nettype none in sid_dac.sv.) The Next already has an official C64 core; this one is from MiSTer's (MiSTer-devel/C64_MiSTer ba3d793, 18 Dec 2026), and is installed in \machines\nextc64 so as not to touch another's folder.
 
-## 0.8 (24 Dec 2026, not yet built): tapes
+## 0.9 (24 Dec 2026, not yet built): the REU
+- rtl/c64/reu.v (MiSTer's, Alexey Melnikov's, unchanged) in c64_machine beside the cartridge: its registers at DF00 (io_ext), its DMA through the C64's dma_* ports, its interrupt on irq_ext_n. Its memory is the SRAM's 2 MB at 0x200000 (the GeoRAM's place: only one of them is in the port), read and written at clock 4 of the 32 while it has the bus. core_cfg5[7:6]: 1 512 KB, 2 2 MB (with MiSTer's default wrap at 512 KB). Set by the firmware only when no cartridge is in.
+- Machine page: "Expansion" (none, GeoRAM 2 MB, REU 512 KB, REU 2 MB) in place of 0.7's GeoRAM line; the setting is "expansion".
+- No REU image files (loading or saving its contents) yet.
+Checked (simulation):
+- sim/cart with reu1 and reu2: a routine run from BASIC stashes 16 bytes in the REU, clears them and fetches them back; they are right in the C64 and at the right place in the SRAM (0x212345, and 0x3F2345 with 2 MB); status 50, the address's top byte F9 and FF as a 1764's and a 2 MB one's.
+- sim/system: 0.5's disk test again with the REU in the machine: the disk is put in, loaded and run as before, 0 SRAM rule breaks. sim/menu: the Expansion line.
+- tools/elab_check.py: no errors. Yosys: the REU 341 LUTs; in all about 15,300 to 15,800 (74 to 76 %).
+Not checked: swap and verify; real REU software (GEOS, demos); the REU's interrupt; anything in Vivado or on a Next.
+
+## 0.8 (24 Dec 2026, not built on its own): tapes
 - rtl/c64/c1530.sv: MiSTer's tape player (Dar's, Slingshot's), with its FIFO made 4096 bytes of block RAM (it was Altera's scfifo, 64) and the room left brought out. .tap versions 0, 1 and 2. Nothing of the tape is in the SRAM: the firmware keeps the file open and hands bytes over as there is room (the size register with a byte, the mount register written with 3; core_status[28:16] is the room), up to 256 each millisecond, so a tape can be any length. 4096 bytes are at least 0.8 s of the fastest loaders, for when the firmware is busy.
 - core_cfg5: [2] PLAY, [4:3] the .tap's version, [5] a new tape. core_status: [29] the C64's motor, [30] the player ran dry.
 - Menu: Tape (the list opens in /c64/tapes; right PLAY or STOP, left rewind; the footer shows the percentage) and "Load and run the tape" (reset, LOAD and RUN typed into the keyboard buffer as SHIFT and RUN/STOP do, PLAY pressed). PLAY comes up when the tape has run out. The tape is put back at each start (at its beginning); Start last game runs it if it was last. Starting a tape takes a cartridge out.
@@ -106,8 +116,8 @@ On a Next, nothing. Joysticks, mouse, turbo, the second SID's sound, the 8580, R
 - cpu_6510, fpga64_rgbcolor, spram, T65 and the SID files: written so that ghdl, Verilator, Yosys and Vivado take them; no change in what they do is intended.  (0.3) The SID's DAC weights and tables are constants (they were variables set only by an initial block, which Vivado may leave undriven); the new sid_dac was compared with the old one for every input.
 
 ## Next steps
-1. Tyke builds 0.8 (build_all_0.8.bat) and tries it on the Next (with a 1541 ROM in \c64\system for the drive).
-2. The REU; the parallel cable for DolphinDOS and SpeedDOS (32 KB ROMs load already).
+1. Tyke builds 0.9 (build_all_0.9.bat) and tries it on the Next (with a 1541 ROM in \c64\system for the drive).
+2. The parallel cable for DolphinDOS; OPL2 and DigiMax; paddles; SID filter settings; save states last for DolphinDOS and SpeedDOS (32 KB ROMs load already).
 3. Cartridges, REU and GeoRAM; tape; fast loading; OPL2 and DigiMax; paddles; the SID filter's settings.
 4. Save states, last, if there is room.
 

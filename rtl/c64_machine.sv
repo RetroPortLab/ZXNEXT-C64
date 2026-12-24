@@ -24,6 +24,10 @@
 // accesses (I/O 1 and 2 at clock 16, an EasyFlash's flash at clock 4) fall on
 // the C64's clocks.
 //
+// (0.9) MiSTer's REU (reu.v) beside it: its memory is the SRAM's 2 MB from
+// 0x200000, reached at clock 4 of the 32 while it has the C64 stopped (the
+// EasyFlash's clock, but the two are never in the port together).
+//
 // GPL-3.0 (Tyke / Retro Port Lab)
 module c64_machine
 (
@@ -68,6 +72,7 @@ module c64_machine
 	input         cart_bank_hi,  //   at A000 or E000 (else 8000),
 	input         cart_bank_16k, //   16 KB long
 	input         cart_button,   // the freeze button
+	input   [1:0] reu_cfg,       // a REU in the port (with no cartridge): 0 none, 1 512 KB, 2 2 MB
 
 	// tape
 	output        cass_motor, cass_write,
@@ -109,6 +114,10 @@ wire  [4:0] cyc;
 wire        game, exrom, io_rom, cart_oe, cart_nmi, nmi_ack, romL, romH, umax_romh, ioe, iof, x_ce, x_we;
 wire  [7:0] cart_io, cart_q, x_d;
 wire [24:0] x_a;
+wire        ext_cycle, dma_req, dma_cycle, dma_we, reu_we, reu_irq;
+wire [15:0] dma_addr;
+wire  [7:0] dma_dout, dma_din, reu_d, reu_q;
+wire [24:0] reu_a;
 reg   [7:0] ram_q = 0;
 
 c64_ports c64
@@ -116,12 +125,12 @@ c64_ports c64
 	.clk32(clk_sys), .reset_n(~reset), .pause(pause), .pause_out(),
 	.keys(keys),
 	.ramAddr(ram_a), .ramDin(cart_q), .ramDout(ram_d), .ramCE(ram_ce), .ramWE(ram_we), .rom_sel(rom_sel), .cyc(cyc),
-	.io_cycle(), .ext_cycle(), .refresh(),
+	.io_cycle(), .ext_cycle(ext_cycle), .refresh(),
 	.cia_mode(cia_new), .turbo_mode(turbo_mode), .turbo_speed(turbo_speed),
 	.vic_variant(vic_variant), .ntscMode(ntsc), .hsync(hsync), .vsync(vsync), .palette(palette), .r(r), .g(g), .b(b),
-	.game(game), .exrom(exrom), .io_rom(io_rom), .io_ext(cart_oe), .io_data(cart_io), .irq_n(1'b1), .nmi_n(~(restore | cart_nmi)), .nmi_ack(nmi_ack),
+	.game(game), .exrom(exrom), .io_rom(io_rom), .io_ext(cart_oe | reu_oe), .io_data(cart_oe ? cart_io : reu_q), .irq_n(1'b1), .nmi_n(~(restore | cart_nmi)), .nmi_ack(nmi_ack),
 	.romL(romL), .romH(romH), .UMAXromH(umax_romh), .IOE(ioe), .IOF(iof),
-	.dma_req(1'b0), .dma_cycle(), .dma_addr(16'd0), .dma_dout(8'd0), .dma_din(), .dma_we(1'b0), .irq_ext_n(1'b1),
+	.dma_req(dma_req), .dma_cycle(dma_cycle), .dma_addr(dma_addr), .dma_dout(dma_dout), .dma_din(dma_din), .dma_we(dma_we), .irq_ext_n(~reu_irq),
 	.joyA(joy_a), .joyB(joy_b), .pot1(pot1), .pot2(pot2), .pot3(pot3), .pot4(pot4),
 	.audio_l(audio_l), .audio_r(audio_r), .sid_filter(sid_filter), .sid_ver(sid_ver), .sid_mode(sid_mode), .sid_cfg(4'd0),
 	.sid_fc_off_l(13'd0), .sid_fc_off_r(13'd0), .sid_ld_clk(clk_sys), .sid_ld_addr(12'd0), .sid_ld_data(16'd0), .sid_ld_wr(1'b0),
@@ -146,6 +155,18 @@ cartridge cartridge
 	.addr_in(ram_a), .data_in(ram_d), .data_out(cart_q),
 	.freeze_key(cart_button), .mod_key(1'b0), .nmi(cart_nmi), .nmi_ack(nmi_ack)
 );
+
+wire reu_oe = iof && |reu_cfg;
+reu reu
+(
+	.clk(clk_sys), .reset(reset), .cfg(reu_cfg), .wrap(reu_cfg[1]),
+	.dma_req(dma_req), .dma_cycle(dma_cycle), .dma_addr(dma_addr), .dma_dout(dma_dout), .dma_din(dma_din), .dma_we(dma_we),
+	.ram_cycle(ext_cycle), .ram_addr(reu_a), .ram_dout(reu_d), .ram_din(ram_q), .ram_we(reu_we),
+	.cpu_addr(ram_a), .cpu_dout(ram_d), .cpu_din(reu_q), .cpu_we(ram_we), .cpu_cs(iof),
+	.irq(reu_irq)
+);
+// the REU's own memory access: once in each of the C64's cycles while it has the bus
+wire reu_go = cyc == 5'd4 && dma_req && !x_ce;
 
 // where the C64's byte is: in the cartridge's GeoRAM, ROM or RAM, else in a
 // ROM of the C64's or its RAM
@@ -176,6 +197,17 @@ always @(posedge clk_sys) begin
 		we_now     <= x_we;
 		c_rd       <= ~x_we;
 		c_hi       <= c_a[0];
+	end
+	if (reu_go) begin
+		sram_a     <= {1'b1, reu_a[20:1]};
+		sram_dout  <= {reu_d, reu_d};
+		sram_ub_n  <= reu_we & ~reu_a[0];
+		sram_lb_n  <= reu_we &  reu_a[0];
+		sram_drive <= {16{reu_we}};
+		sram_oe_n  <= reu_we;
+		we_now     <= reu_we;
+		c_rd       <= ~reu_we;
+		c_hi       <= reu_a[0];
 	end
 	if (c_rd) ram_q <= c_hi ? sram_din[15:8] : sram_din[7:0];
 

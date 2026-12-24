@@ -8,7 +8,7 @@ c64_machine c64(.clk_sys(clk_sys), .reset(reset), .ntsc(1'b0), .pause(1'b0), .vi
 	.hsync(hsync), .vsync(vsync), .r(), .g(), .b(), .audio_l(), .audio_r(),
 	.iec_data_o(), .iec_clk_o(), .iec_atn_o(), .iec_data_i(1'b1), .iec_clk_i(1'b1),
 	.cass_motor(cass_motor), .cass_write(), .cass_sense(~play), .cass_read(tape_read),
-	.cart_id(8'd255), .cart_exrom(1'b1), .cart_game(1'b1), .cart_loading(1'b0), .cart_bank_wr(1'b0), .cart_bank_num(8'd0), .cart_bank_addr(8'd0), .cart_bank_hi(1'b0), .cart_bank_16k(1'b0), .cart_button(1'b0),
+	.cart_id(8'd255), .cart_exrom(1'b1), .cart_game(1'b1), .cart_loading(1'b0), .cart_bank_wr(1'b0), .cart_bank_num(8'd0), .cart_bank_addr(8'd0), .cart_bank_hi(1'b0), .cart_bank_16k(1'b0), .cart_button(1'b0), .reu_cfg(2'd0),
 	.host_req(1'b0), .host_we(1'b0), .host_a(21'd0), .host_d(16'd0), .host_be(2'b11), .host_q(), .host_ack(),
 	.drv_req(1'b0), .drv_we(1'b0), .drv_a(20'd0), .drv_d(8'd0), .drv_q(), .drv_ack(),
 	.sram_a(sram_a), .sram_dout(sram_dout), .sram_drive(sram_drive), .sram_din(sram_din), .sram_oe_n(sram_oe_n), .sram_we_n(sram_we_n), .sram_ub_n(sram_ub_n), .sram_lb_n(sram_lb_n));
