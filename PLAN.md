@@ -63,4 +63,4 @@ On a Next, nothing. In Vivado: that the VHDL and Verilog join, timing. Joysticks
 No Commodore ROMs in the repository or a release (as NEXTMSX: taken from there, for Tyke to confirm). The user puts them in /c64/system; they are told apart by their contents (fw/main.c).
 
 ## Cores-screen picture
-Not made yet. Meant to be Evan-Amos's public-domain photo, Commodore-64-Computer-FL.jpg on Wikimedia Commons; Wikimedia refused the download (too many requests) on 24 Dec.
+sdcard/machines/nextc64/core.nxi: from Evan-Amos's public-domain photo, Commodore-64-Computer-FL.jpg (Wikimedia Commons), through tools/photo_nxi.py and mknxi.py. Waiting for Tyke's review (assets/core_nxi_preview.png).

@@ -36,5 +36,6 @@ Settings are kept in `\c64\nextc64.cfg`.
 - NEXTC64: Tyke (Retro Port Lab).
 - The C64: MiSTer's C64 core, from Peter Wendrich's FPGA64, with work by Sorgelig, Dar and others. 6510: T65 by Daniel Wallner and others. CIA: Rayne and slingshot. The SID's filter: from Dag Lem's reDIP-SID.
 - Control processor: PicoRV32 by Claire Wolf. Files: FatFs by ChaN. HDMI: hdl-util's HDMI by Sameer Puri.
+- The picture on the cores screen: from a photo by Evan-Amos (public domain, Wikimedia Commons).
 
 Licence: GPL v3.
