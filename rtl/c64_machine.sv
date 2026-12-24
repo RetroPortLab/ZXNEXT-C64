@@ -1,0 +1,145 @@
+// NEXTC64: the C64 (MiSTer's, from Peter Wendrich's FPGA64) and the SRAM.
+//
+// clk_sys is 32 times the 6510's clock: 31.5 MHz (PAL, 27 x 7 / 6) or
+// 32.727 MHz (NTSC, 27 x 40 / 33).  The machine asks for memory only in
+// clocks 0, 4, 8 ... of each 32 (the VIC-II's fetch at 12, the 6510's at 16,
+// 20, 24 and 28 with turbo, at 28 without), so:
+//   clocks 0-1 of every four: the C64's access, if it wants one
+//   clocks 2-3: everyone else's (host_*: the control CPU; the drives and
+//   the REU will share it)
+// An access has its address for two clocks (61 ns: the SRAM needs 10); a
+// write's WE is low from the middle of the first to the middle of the
+// second.  Block RAM is left for the machine; there is no clk_mem.
+//
+// SRAM map (bytes; words are little-endian):
+//   0x000000  the C64's 64 KB           0x010000  BASIC 8 KB, KERNAL 8 KB
+//   0x014000  character ROM 4 KB        0x018000  drive ROM, up to 32 KB
+//   0x020000  drives' RAM and tracks    0x100000  cartridge, 1 MB
+//   0x200000  REU or GeoRAM, 2 MB
+//
+// GPL-3.0 (Tyke / Retro Port Lab)
+module c64_machine
+(
+	input         clk_sys,
+	input         reset,
+	input         ntsc,
+	input         pause,
+
+	// options
+	input   [1:0] vic_variant,   // 0 656x, 1 856x, 2 early 856x
+	input   [2:0] palette,
+	input         cia_new,       // 8521
+	input   [1:0] turbo_mode,
+	input   [1:0] turbo_speed,
+	input   [1:0] sid_ver,       // {right, left}: 8580
+	input   [2:0] sid_mode,      // the second SID: 0 same address, 1 DE00, 2 D420, 3 D500, 4 DF00
+	input         sid_digifix,
+
+	input  [10:0] ps2_key,
+	input   [6:0] joy_a, joy_b,
+	input   [7:0] pot1, pot2, pot3, pot4,
+
+	// picture
+	output        hsync, vsync,
+	output  [7:0] r, g, b,
+	output [17:0] audio_l, audio_r,
+
+	// the serial bus
+	output        iec_data_o, iec_clk_o, iec_atn_o,
+	input         iec_data_i, iec_clk_i,
+
+	// tape
+	output        cass_motor, cass_write,
+	input         cass_sense, cass_read,
+
+	// the other half of the SRAM's time
+	input         host_req,      // held until host_ack
+	input         host_we,
+	input  [20:0] host_a,        // words
+	input  [15:0] host_d,
+	input   [1:0] host_be,
+	output reg [15:0] host_q = 0,
+	output reg    host_ack = 0,  // one clock: done (host_q has the word)
+
+	output reg [20:0] sram_a = 0,
+	output reg [15:0] sram_dout = 0,
+	output reg    sram_drive = 0,
+	input  [15:0] sram_din,
+	output reg    sram_oe_n = 1,
+	output reg    sram_we_n = 1,
+	output reg    sram_ub_n = 0,
+	output reg    sram_lb_n = 0
+);
+
+wire [15:0] ram_a;
+wire  [7:0] ram_d;
+wire        ram_ce, ram_we;
+wire  [1:0] rom_sel;
+wire  [4:0] cyc;
+reg   [7:0] ram_q = 0;
+
+fpga64_sid_iec c64
+(
+	.clk32(clk_sys), .reset_n(~reset), .pause(pause), .pause_out(),
+	.ps2_key(ps2_key), .kbd_reset(reset), .shift_mod(2'b11),
+	.ramAddr(ram_a), .ramDin(ram_q), .ramDout(ram_d), .ramCE(ram_ce), .ramWE(ram_we), .rom_sel(rom_sel), .cyc(cyc),
+	.io_cycle(), .ext_cycle(), .refresh(),
+	.cia_mode(cia_new), .turbo_mode(turbo_mode), .turbo_speed(turbo_speed),
+	.vic_variant(vic_variant), .ntscMode(ntsc), .hsync(hsync), .vsync(vsync), .palette(palette), .r(r), .g(g), .b(b),
+	// (the cartridge port: nothing in it yet)
+	.game(1'b1), .exrom(1'b1), .io_rom(1'b0), .io_ext(1'b0), .io_data(8'hFF), .irq_n(1'b1), .nmi_n(1'b1), .nmi_ack(),
+	.romL(), .romH(), .UMAXromH(), .IOE(), .IOF(), .freeze_key(), .mod_key(),
+	.tape_play(), .tape_rew(), .tape_stop(), .tape_ff(), .tape_reset_counter(),
+	.dma_req(1'b0), .dma_cycle(), .dma_addr(16'd0), .dma_dout(8'd0), .dma_din(), .dma_we(1'b0), .irq_ext_n(1'b1),
+	.joyA(joy_a), .joyB(joy_b), .pot1(pot1), .pot2(pot2), .pot3(pot3), .pot4(pot4),
+	.audio_l(audio_l), .audio_r(audio_r), .sid_filter(2'b11), .sid_ver(sid_ver), .sid_mode(sid_mode), .sid_cfg(4'd0),
+	.sid_fc_off_l(13'd0), .sid_fc_off_r(13'd0), .sid_ld_clk(clk_sys), .sid_ld_addr(12'd0), .sid_ld_data(16'd0), .sid_ld_wr(1'b0),
+	.sid_digifix(sid_digifix),
+	.pb_i(8'hFF), .pb_o(), .pa2_i(1'b1), .pa2_o(), .pc2_n_o(), .flag2_n_i(1'b1), .sp2_i(1'b1), .sp2_o(), .sp1_i(1'b1), .sp1_o(),
+	.cnt2_i(1'b1), .cnt2_o(), .cnt1_i(1'b1), .cnt1_o(),
+	.iec_data_o(iec_data_o), .iec_data_i(iec_data_i), .iec_clk_o(iec_clk_o), .iec_clk_i(iec_clk_i), .iec_atn_o(iec_atn_o),
+	.cass_motor(cass_motor), .cass_write(cass_write), .cass_sense(cass_sense), .cass_read(cass_read)
+);
+
+// where the C64's byte is
+wire [21:0] c_a = rom_sel[1] ? {10'h014, ram_a[11:0]} :
+                  rom_sel[0] ? {8'h04, ram_a[14], ram_a[12:0]} :        // A000-BFFF: BASIC, E000-FFFF: KERNAL
+                               {6'd0, ram_a};
+reg   c_rd = 0, c_hi = 0, h_run = 0, h_rd = 0, we_now = 0;
+wire  slot_c = cyc[1:0] == 2'd0;
+wire  slot_h = cyc[1:0] == 2'd2;
+wire  h_go   = slot_h & host_req & ~h_run & ~host_ack;
+
+always @(posedge clk_sys) begin
+	c_rd     <= 0;
+	host_ack <= 0;
+	we_now   <= 0;
+	if (cyc[0]) sram_drive <= 0;
+	if (slot_c & ram_ce) begin
+		sram_a     <= c_a[21:1];
+		sram_dout  <= {ram_d, ram_d};
+		sram_ub_n  <= ram_we & ~c_a[0];
+		sram_lb_n  <= ram_we &  c_a[0];
+		sram_drive <= ram_we;
+		we_now     <= ram_we;
+		c_rd       <= ~ram_we;
+		c_hi       <= c_a[0];
+	end
+	if (c_rd) ram_q <= c_hi ? sram_din[15:8] : sram_din[7:0];
+
+	if (h_go) begin
+		h_run      <= 1;
+		sram_a     <= host_a;
+		sram_dout  <= host_d;
+		sram_ub_n  <= host_we & ~host_be[1];
+		sram_lb_n  <= host_we & ~host_be[0];
+		sram_drive <= host_we;
+		we_now     <= host_we;
+	end
+	if (h_run) begin host_q <= sram_din; host_ack <= 1; h_run <= 0; end
+end
+always @(negedge clk_sys) begin
+	sram_we_n <= ~we_now;
+	sram_oe_n <= sram_drive;
+end
+endmodule

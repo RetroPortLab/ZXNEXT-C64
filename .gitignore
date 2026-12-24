@@ -1,0 +1,20 @@
+vivado/build/
+release/
+fw/build/
+local_sd/
+_to_delete/
+sim/obj/
+sim/*/obj/
+.Xil/
+*.jou
+*.log
+# system ROMs, games, disks and tapes: never in the repository
+*.rom
+*.bin
+*.mif
+*.crt
+*.d64
+*.g64
+*.d81
+*.tap
+*.prg
