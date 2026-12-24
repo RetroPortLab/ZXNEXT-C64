@@ -7,9 +7,9 @@
 //   clocks 0-1 of every four: the C64's access, if it wants one
 //   clocks 2-3: everyone else's (host_*: the control CPU; the drives and
 //   the REU will share it)
-// An access has its address for two clocks (61 ns: the SRAM needs 10); a
-// write's WE is low from the middle of the first to the middle of the
-// second.  Block RAM is left for the machine; there is no clk_mem.
+// An access has its address for two clocks and a read's data is taken at the
+// end of the first (30 ns after the address: the SRAM needs 10); a write's WE is low from the middle of the first to the middle of the
+// second, and the data stands for both.  Block RAM is left for the machine; there is no clk_mem.
 //
 // SRAM map (bytes; words are little-endian):
 //   0x000000  the C64's 64 KB           0x010000  BASIC 8 KB, KERNAL 8 KB
@@ -34,8 +34,11 @@ module c64_machine
 	input   [1:0] sid_ver,       // {right, left}: 8580
 	input   [2:0] sid_mode,      // the second SID: 0 same address, 1 DE00, 2 D420, 3 D500, 4 DF00
 	input         sid_digifix,
+	input   [1:0] sid_filter,    // {right, left}: on
 
-	input  [10:0] ps2_key,
+
+	input  [63:0] keys,          // the keyboard's matrix, 1 = pressed
+	input         restore,       // the RESTORE key
 	input   [6:0] joy_a, joy_b,
 	input   [7:0] pot1, pot2, pot3, pot4,
 
@@ -63,7 +66,8 @@ module c64_machine
 
 	output reg [20:0] sram_a = 0,
 	output reg [15:0] sram_dout = 0,
-	output reg    sram_drive = 0,
+	(* dont_touch = "true" *)
+	output reg [15:0] sram_drive = 0,  // (a copy for each pin: each goes in its I/O block)
 	input  [15:0] sram_din,
 	output reg    sram_oe_n = 1,
 	output reg    sram_we_n = 1,
@@ -78,21 +82,20 @@ wire  [1:0] rom_sel;
 wire  [4:0] cyc;
 reg   [7:0] ram_q = 0;
 
-fpga64_sid_iec c64
+c64_ports c64
 (
 	.clk32(clk_sys), .reset_n(~reset), .pause(pause), .pause_out(),
-	.ps2_key(ps2_key), .kbd_reset(reset), .shift_mod(2'b11),
+	.keys(keys),
 	.ramAddr(ram_a), .ramDin(ram_q), .ramDout(ram_d), .ramCE(ram_ce), .ramWE(ram_we), .rom_sel(rom_sel), .cyc(cyc),
 	.io_cycle(), .ext_cycle(), .refresh(),
 	.cia_mode(cia_new), .turbo_mode(turbo_mode), .turbo_speed(turbo_speed),
 	.vic_variant(vic_variant), .ntscMode(ntsc), .hsync(hsync), .vsync(vsync), .palette(palette), .r(r), .g(g), .b(b),
 	// (the cartridge port: nothing in it yet)
-	.game(1'b1), .exrom(1'b1), .io_rom(1'b0), .io_ext(1'b0), .io_data(8'hFF), .irq_n(1'b1), .nmi_n(1'b1), .nmi_ack(),
-	.romL(), .romH(), .UMAXromH(), .IOE(), .IOF(), .freeze_key(), .mod_key(),
-	.tape_play(), .tape_rew(), .tape_stop(), .tape_ff(), .tape_reset_counter(),
+	.game(1'b1), .exrom(1'b1), .io_rom(1'b0), .io_ext(1'b0), .io_data(8'hFF), .irq_n(1'b1), .nmi_n(~restore), .nmi_ack(),
+	.romL(), .romH(), .UMAXromH(), .IOE(), .IOF(),
 	.dma_req(1'b0), .dma_cycle(), .dma_addr(16'd0), .dma_dout(8'd0), .dma_din(), .dma_we(1'b0), .irq_ext_n(1'b1),
 	.joyA(joy_a), .joyB(joy_b), .pot1(pot1), .pot2(pot2), .pot3(pot3), .pot4(pot4),
-	.audio_l(audio_l), .audio_r(audio_r), .sid_filter(2'b11), .sid_ver(sid_ver), .sid_mode(sid_mode), .sid_cfg(4'd0),
+	.audio_l(audio_l), .audio_r(audio_r), .sid_filter(sid_filter), .sid_ver(sid_ver), .sid_mode(sid_mode), .sid_cfg(4'd0),
 	.sid_fc_off_l(13'd0), .sid_fc_off_r(13'd0), .sid_ld_clk(clk_sys), .sid_ld_addr(12'd0), .sid_ld_data(16'd0), .sid_ld_wr(1'b0),
 	.sid_digifix(sid_digifix),
 	.pb_i(8'hFF), .pb_o(), .pa2_i(1'b1), .pa2_o(), .pc2_n_o(), .flag2_n_i(1'b1), .sp2_i(1'b1), .sp2_o(), .sp1_i(1'b1), .sp1_o(),
@@ -114,13 +117,14 @@ always @(posedge clk_sys) begin
 	c_rd     <= 0;
 	host_ack <= 0;
 	we_now   <= 0;
-	if (cyc[0]) sram_drive <= 0;
+	if (!cyc[0]) begin sram_drive <= 16'd0; sram_oe_n <= 0; end   // (an access's two clocks are over)
 	if (slot_c & ram_ce) begin
 		sram_a     <= c_a[21:1];
 		sram_dout  <= {ram_d, ram_d};
 		sram_ub_n  <= ram_we & ~c_a[0];
 		sram_lb_n  <= ram_we &  c_a[0];
-		sram_drive <= ram_we;
+		sram_drive <= {16{ram_we}};
+		sram_oe_n  <= ram_we;
 		we_now     <= ram_we;
 		c_rd       <= ~ram_we;
 		c_hi       <= c_a[0];
@@ -133,13 +137,11 @@ always @(posedge clk_sys) begin
 		sram_dout  <= host_d;
 		sram_ub_n  <= host_we & ~host_be[1];
 		sram_lb_n  <= host_we & ~host_be[0];
-		sram_drive <= host_we;
+		sram_drive <= {16{host_we}};
+		sram_oe_n  <= host_we;
 		we_now     <= host_we;
 	end
 	if (h_run) begin host_q <= sram_din; host_ack <= 1; h_run <= 0; end
 end
-always @(negedge clk_sys) begin
-	sram_we_n <= ~we_now;
-	sram_oe_n <= sram_drive;
-end
+always @(negedge clk_sys) sram_we_n <= ~we_now;
 endmodule

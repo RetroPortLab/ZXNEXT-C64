@@ -1,0 +1,7 @@
+#!/bin/bash
+# the whole core with the real firmware (fw/build) and an SD card image
+set -e
+cd "$(dirname "$0")"; R=../../rtl; N=../../next; [ -f ../obj/c64_k.v ] || { echo "run ../build.sh first"; exit 1; }
+verilator --cc --exe --build -j 2 -O3 --x-assign fast --x-initial fast -CFLAGS "-O3 -march=native" -Wno-fatal -Wno-lint -Wno-style -Wno-MULTIDRIVEN -DSIM \
+  --top-module tb_shell -Mdir obj tb_shell.sv $N/c64next_core.sv $N/next_io.v $N/host_soc.v $N/picorv32.v $R/c64_machine.sv $R/c64/mos6526.v $R/c64/c1351.v $R/sid/*.sv ../obj/c64_k.v "$PWD/tb.cpp" > obj.log 2>&1 || { grep -i "error" obj.log | head; exit 1; }
+cp ../../fw/build/fw_?.hex .

@@ -15,8 +15,8 @@ int main(int n,char**v){
   std::string d=v[1];int frames=atoi(v[2]),ntsc=atoi(v[3]);std::string type=n>5?v[5]:"";
   for(int i=0;i<32768;i++)ram[i]=(i&32)?0xFFFF:0;             // as a C64's RAM comes up
   load(d+"/std_C64.bin",0x10000);load(d+"/chargen.bin",0x14000);
-  std::map<char,int> k={{'a',0x1c},{'b',0x32},{'c',0x21},{'d',0x23},{'e',0x24},{'f',0x2b},{'g',0x34},{'h',0x33},{'i',0x43},{'j',0x3b},{'k',0x42},{'l',0x4b},{'m',0x3a},{'n',0x31},{'o',0x44},{'p',0x4d},{'q',0x15},{'r',0x2d},{'s',0x1b},{'t',0x2c},{'u',0x3c},{'v',0x2a},{'w',0x1d},{'x',0x22},{'y',0x35},{'z',0x1a},{'0',0x45},{'1',0x16},{'2',0x1e},{'3',0x26},{'4',0x25},{'5',0x2e},{'6',0x36},{'7',0x3d},{'8',0x3e},{'9',0x46},{' ',0x29},{',',0x41},{'\r',0x5a}};
-  auto*t=new Vc64_machine;t->reset=1;t->ntsc=ntsc;t->iec_data_i=t->iec_clk_i=1;t->cass_sense=t->cass_read=1;t->sid_digifix=1;t->joy_a=t->joy_b=0;
+  std::map<char,int> k={{'a',10},{'b',28},{'c',20},{'d',18},{'e',14},{'f',21},{'g',26},{'h',29},{'i',33},{'j',34},{'k',37},{'l',42},{'m',36},{'n',39},{'o',38},{'p',41},{'q',62},{'r',17},{'s',13},{'t',22},{'u',30},{'v',31},{'w',9},{'x',23},{'y',25},{'z',12},{'0',35},{'1',56},{'2',59},{'3',8},{'4',11},{'5',16},{'6',19},{'7',24},{'8',27},{'9',32},{' ',60},{',',47},{'\r',1}};
+  auto*t=new Vc64_machine;t->reset=1;t->ntsc=ntsc;t->iec_data_i=t->iec_clk_i=1;t->cass_sense=t->cass_read=1;t->sid_digifix=1;t->sid_filter=3;t->joy_a=t->joy_b=0;
   t->vic_variant=0;
   std::vector<uint8_t> pic(520*320*3);
   int x=0,y=0,f=0,ph=0,vs=0,ln=0;long lc=0,fc=0,lastl=0,lastf=0;std::map<long,int>lh;long c=0,lines=0;int typed=0,down=0;long bad=0,hreq=0,hok=0;uint16_t want=0;int pw=1;uint32_t pa=0;uint16_t pd=0;
@@ -27,9 +27,9 @@ int main(int n,char**v){
     t->sram_din=ram[t->sram_a];
     t->clk_sys=1;t->eval();
     // SRAM: nothing may move while WE is low
-    if(!t->sram_we_n&&(t->sram_a!=pa||t->sram_dout!=pd))bad++;
+    if(!t->sram_we_n&&(t->sram_a!=pa||t->sram_dout!=pd||t->sram_drive!=0xFFFF||!t->sram_oe_n))bad++;
     t->clk_sys=0;t->eval();
-    if(!t->sram_we_n){uint16_t&w=ram[t->sram_a];if(!t->sram_ub_n)w=(w&0xFF)|(t->sram_dout&0xFF00);if(!t->sram_lb_n)w=(w&0xFF00)|(t->sram_dout&0xFF);if(!t->sram_oe_n)bad++;}
+    if(!t->sram_we_n){uint16_t&w=ram[t->sram_a];if(!t->sram_ub_n)w=(w&0xFF)|(t->sram_dout&0xFF00);if(!t->sram_lb_n)w=(w&0xFF00)|(t->sram_dout&0xFF);if(!t->sram_oe_n)bad++;if(t->sram_drive!=0xFFFF)bad++;}
     pa=t->sram_a;pd=t->sram_dout;
     // the host port, always busy, up in the cartridge's space: write, read back
     if(t->host_ack){if(!t->host_we){hreq++;if(t->host_q==want)hok++;}t->host_req=0;}
@@ -39,7 +39,7 @@ int main(int n,char**v){
     if(t->hsync&&!ph){if(f>2)lh[lc]++;lc=0;x=0;y++;ln++;}
     ph=t->hsync;
     if(t->vsync&&!vs){lastf=fc;lines=ln;fc=0;ln=0;y=0;f++;
-      if(f>=140&&typed<(int)type.size()*2&&(f&1)){char ch=type[typed/2];if(ch=='~')ch='\r';int code=k.count(ch)?k[ch]:0x29;bool dn=!(typed&1);t->ps2_key=((t->ps2_key^0x400)&0x400)|(dn?0x200:0)|code;typed++;}}
+      if(f>=140&&typed<(int)type.size()*2&&(f&1)){char ch=type[typed/2];if(ch=='~')ch='\r';t->keys=(typed&1)?0:1ULL<<(k.count(ch)?k[ch]:60);typed++;}}
     vs=t->vsync;
     if((c&3)==0&&f==frames-1){if(x<520&&y<320){uint8_t*p=&pic[(y*520+x)*3];p[0]=t->r;p[1]=t->g;p[2]=t->b;}x++;}
     double a=(int)(t->audio_l<<14)>>14;if(f>150){if(a<smin)smin=a;if(a>smax)smax=a;}

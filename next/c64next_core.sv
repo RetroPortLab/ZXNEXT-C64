@@ -1,0 +1,501 @@
+// NEXTC64 core: the C64 (rtl/c64_machine.sv) with the Next's I/O.  The shell
+// is NEXTMSX's (from NEXTGX4000 and NEXT7800): the control CPU and its
+// firmware, the pads (next_joystick, Start + Z for the menu), the sound's
+// low-pass and jack DAC.
+//
+// Clock: clk_sys is 31.5 MHz (PAL) or 32.727 MHz (NTSC), 32 to the 6510's one
+// (clocks_c64.v).  The SRAM's sequencer runs on it (rtl/c64_machine.sv).
+//
+// core_cfg (control CPU register 0x1C):
+//   [0]     run (0 holds the C64 in reset)
+//   [1]     NTSC (with the clock)
+//   [3:2]   VIC-II: 0 656x, 1 856x, 2 early 856x
+//   [6:4]   palette
+//   [7]     CIA 8521 (else 6526)
+//   [9:8]   turbo: {always, as a C128's ($D030)}
+//   [11:10] its speed: 0 2x, 1 3x, 2 4x
+//   [13:12] SID: {right, left} 8580 (else 6581)
+//   [16:14] the second SID: 0 none (the same as the first), 1 DE00, 2 D420, 3 D500, 4 DF00
+//   [17]    8580 digi fix
+//   [18]    SID filters
+//   [19]    Mega Drive pads (else Atari sticks)
+//   [20]    player 1 on the right-hand port of the Next
+//   [21]    player 1 in the C64's control port 1 (else 2, as most games want)
+//   [23:22] low-pass: 0 off, 1 light, 2 strong
+//   [24]    mono
+//   [26:25] a 1351 mouse: 0 none, 1 in control port 1, 2 in port 2
+//   [27]    the pads held off (the menu is open)
+//   [28]    the border shown
+//   [29]    paused (the menu is open, with "pause with the menu" on)
+// core_cfg2 (0x2D): a job for each pad button, 4 bits each: B, C, Z, Y, X,
+//   A, Start, Mode (bits 3:0 = B): 0 none, 1 fire, 2 up (jump), 3 pause,
+//   4 SPACE, 5 reset, 6 the second fire button (C64GS: pot X)
+// core_cfg3, 4 (0x2E, 0x2F): the keyboard's matrix, a bit a key (1 =
+//   pressed): PA line x 8 + PB line (fw/c64keys.c);  core_cfg5 [0]: RESTORE
+// core_cfg6 (0x31): the mouse's packets as MiSTer's ps2_mouse
+// core_cfg8 (0x33): [11:0] player 1's joystick bits from the keyboard,
+//   [23:12] 2's
+//
+// core_status (0x1D): [15] paused
+// core_status2 (0x1E): [9:0] the C64's lines a frame, [10] clk_sys is locked
+//
+// The SRAM's map is at the top of rtl/c64_machine.sv.
+//
+// GPL-3.0 (Tyke / Retro Port Lab)
+
+module c64next_core
+(
+	input         clk_sys,
+	output        sel_ntsc,
+	input         reset,
+
+	// SRAM
+	output [20:0] sram_a,
+	output [15:0] sram_dout,
+	output [15:0] sram_dout_en,
+	input  [15:0] sram_din,
+	output        sram_ce_n,
+	output        sram_oe_n,
+	output        sram_we_n,
+	output        sram_ub_n,
+	output        sram_lb_n,
+
+	// SD card
+	output        sd_cs_n,
+	output        sd_cs1_n,
+	output        sd_sclk,
+	output        sd_mosi,
+	input         sd_miso,
+
+	// PS/2
+	input   [1:0] ps2_clk_in,
+	input   [1:0] ps2_dat_in,
+	output  [1:0] ps2_clk_low,
+	output  [1:0] ps2_dat_low,
+
+	// Next keyboard, joysticks, buttons
+	output  [7:0] keyb_row_n,
+	input   [6:0] keyb_col_n,
+	input   [5:0] joy_pins,
+	output        joy_sel,
+	input   [2:0] buttons_n,
+	output        uart_tx,
+
+	// video (to video_c64, clk_sys)
+	output  [5:0] vid_r, vid_g, vid_b,
+	output        vid_ce,
+	output        vid_hbl, vid_vbl,
+	output        vid_hs, vid_vs,
+	output        vid_blank,
+	output        vid_border,
+	input         locked_sys,
+	input   [9:0] vid_lines,
+	output        io_osd,
+	output        io_strobe,
+	output [15:0] io_din,
+
+	// audio
+	output        audio_l,
+	output        audio_r,
+	output [15:0] pcm_l,
+	output [15:0] pcm_r,
+	output reg    pcm_ce = 0,
+
+	output  [7:0] misc,
+	output [15:0] video_cfg,
+	output [31:0] pos_cfg,     // the picture's position (0x32)
+	output  [1:0] i2c_low
+);
+
+assign sram_ce_n = 1'b0;
+
+// ------------------------------------------------------------------ control CPU
+wire [55:0] keyb_matrix;
+wire  [5:0] joy_l, joy_r, ext_l, ext_r;
+wire [31:0] core_cfg, core_cfg2, core_cfg3, core_cfg4, core_cfg5, core_cfg6, core_cfg8;
+wire [31:0] core_status3;
+wire        soc_uart_tx;
+wire  [7:0] post_code;
+wire        dl_req_t;
+reg         dl_ack_t = 0;
+wire        dl_rd;
+wire [20:0] dl_addr;
+wire [15:0] dl_data;
+reg  [15:0] dl_q = 0;
+wire [10:0] ps2_key;
+wire [31:0] core_status, core_status2;
+
+reg [2:0] btn_s1 = 0, btn_s2 = 0;
+always @(posedge clk_sys) begin btn_s1 <= ~buttons_n; btn_s2 <= btn_s1; end
+
+wire soc_sd_cs_n, soc_sd_card, soc_flash;
+assign sd_cs_n  = soc_sd_cs_n |  soc_sd_card | soc_flash;
+assign sd_cs1_n = soc_sd_cs_n | ~soc_sd_card | soc_flash;
+
+localparam FW_WORDS = 18432;    // 72 KB, 18 block RAMs (fw_a.hex ... fw_r.hex)
+host_soc #(
+	.RAM_WORDS(FW_WORDS),
+`ifdef SIM_FAST
+	.MS_DIV   (314),            // (simulation: the firmware's milliseconds a hundred times shorter)
+`else
+	.MS_DIV   (32113),          // clocks a ms: between PAL's 31500 and NTSC's 32727
+`endif
+	.UART_DIV (278),            // about 115200 baud
+	.STACK    (FW_WORDS * 4)
+) soc (
+	.clk          (clk_sys),
+	.reset        (reset),
+	.io_osd       (io_osd),
+	.io_strobe    (io_strobe),
+	.io_din       (io_din),
+	.sd_cs_n      (soc_sd_cs_n),
+	.sd_card      (soc_sd_card),
+	.sd_flash     (soc_flash),
+	.sd_sclk      (sd_sclk),
+	.sd_mosi      (sd_mosi),
+	.sd_miso      (sd_miso),
+	.ps2_clk_in   (ps2_clk_in),
+	.ps2_dat_in   (ps2_dat_in),
+	.ps2_clk_low  (ps2_clk_low),
+	.ps2_dat_low  (ps2_dat_low),
+	.keyb_matrix  (keyb_matrix),
+	.joy_l        (joy_l),
+	.joy_r        (joy_r),
+	.buttons      (btn_s2),
+	.joy_raw      ({ext_r[5], ext_l[5], ext_r[4:0], joy_r, ext_l[4:0], joy_l}),
+	.uart_tx      (soc_uart_tx),
+	.i2c_in       (2'b11),
+	.i2c_low      (i2c_low),
+	.post_code    (post_code),
+	.trap         (),
+	.misc         (misc),
+	.video_cfg    (video_cfg),
+	.core_cfg     (core_cfg),
+	.core_status  (core_status),
+	.core_status2 (core_status2),
+	.core_status3 (core_status3),
+	.dl_req_t     (dl_req_t),
+	.dl_ack_t     (dl_ack_t),
+	.dl_rd        (dl_rd),
+	.dl_addr      (dl_addr),
+	.dl_data      (dl_data),
+	.dl_q         (dl_q),
+	.dl_last      (),
+	.core_cfg2    (core_cfg2),
+	.core_cfg3    (core_cfg3),
+	.core_cfg4    (core_cfg4),
+	.core_cfg5    (core_cfg5),
+	.core_cfg6    (core_cfg6),
+	.core_cfg7    (pos_cfg),
+	.core_cfg8    (core_cfg8),
+	.key          (ps2_key),
+	.blk_rd       (4'd0),
+	.blk_wr       (4'd0),
+	.blk_lba      (128'd0),
+	.blk_ack      (),
+	.blk_res      (),
+	.buff_addr    (),
+	.buff_dout    (),
+	.buff_wr      (),
+	.buff_din     (32'd0),
+	.img_mounted  (),
+	.img_size     (),
+	.img_readonly ()
+);
+
+
+next_keyb keyb (.clk(clk_sys), .row_n(keyb_row_n), .col_n(keyb_col_n), .matrix(keyb_matrix));
+
+reg  [31:0] cfg = 0, cfg2 = 0, cfg3 = 0, cfg4 = 0, cfg6 = 0, cfg8 = 0;
+reg         k_restore = 0;
+always @(posedge clk_sys) begin
+	cfg <= core_cfg; cfg2 <= core_cfg2; cfg3 <= core_cfg3; cfg4 <= core_cfg4; cfg6 <= core_cfg6;
+	cfg8 <= core_cfg8; k_restore <= core_cfg5[0];
+end
+
+wire md_en = cfg[19];
+wire joy_p7;
+next_joystick #(.SLOT(62999), .STEP(377), .MID(330)) joy   // 2 ms, 12 us at 31.5 MHz
+(
+	.clk  (clk_sys),
+	.p1(joy_pins[0]), .p2(joy_pins[1]), .p3(joy_pins[2]), .p4(joy_pins[3]), .p6(joy_pins[4]), .p9(joy_pins[5]),
+	.md_en(md_en),
+	.sel  (joy_sel),
+	.p7   (joy_p7),
+	.joy_l(joy_l),
+	.joy_r(joy_r),
+	.ext_l(ext_l),
+	.ext_r(ext_r)
+);
+// (pin 7 is the pads' select line with Mega Drive pads, else the debug UART)
+assign uart_tx = md_en ? joy_p7 : soc_uart_tx;
+
+// ------------------------------------------------------------------ settings
+wire       run        = cfg[0];
+wire       joyswap    = cfg[20];
+wire       p1_port1   = cfg[21];
+wire [1:0] lp_mode    = cfg[23:22];
+wire       mono       = cfg[24];
+wire [1:0] mouse_port = cfg[26:25];
+wire       pads_off   = cfg[27];
+wire       menu_pause = cfg[29];
+assign     sel_ntsc   = cfg[1];
+
+reg  [3:0] run_s = 0;
+always @(posedge clk_sys) run_s <= {run_s[2:0], run & ~reset};
+wire       core_reset_c = ~run_s[3];
+
+// ------------------------------------------------------------------ pads
+// A port's buttons, a bit each: {Mode, Start, A, X, Y, Z, C, B}
+function [7:0] pad_btn(input [5:0] j, input [5:0] e);
+	pad_btn = {e[5], e[4], e[3], e[2], e[1], e[0], j[5], j[4]};
+endfunction
+// the jobs (core_cfg2): [0] right [1] left [2] down [3] up [4] fire
+// [5] second fire [6] pause [8] reset [9] SPACE
+function [11:0] pad_joy(input [5:0] j, input [5:0] e, input [31:0] map);
+	integer b;
+	reg [7:0] p;
+	begin
+		p = pad_btn(j, e);
+		pad_joy = {8'd0, j[3:0]};
+		for (b = 0; b < 8; b = b + 1)
+			if (p[b])
+				case (map[b * 4 +: 4])
+					4'd1: pad_joy[4] = 1'b1;
+					4'd2: pad_joy[3] = 1'b1;
+					4'd3: pad_joy[6] = 1'b1;
+					4'd4: pad_joy[9] = 1'b1;
+					4'd5: pad_joy[8] = 1'b1;
+					4'd6: pad_joy[5] = 1'b1;
+					default: ;
+				endcase
+	end
+endfunction
+
+wire [11:0] kjoy  = cfg8[11:0];
+wire [11:0] kjoy2 = cfg8[23:12];
+// Start + Z opens the menu (NEXT7800 0.21's start_gate: neither goes
+// through to the game on the way to the chord)
+wire [7:0] pb_l0 = pad_btn(joy_l, md_en ? ext_l : 6'd0);
+wire [7:0] pb_r0 = pad_btn(joy_r, md_en ? ext_r : 6'd0);
+wire       st_l, st_r, zt_l, zt_r;
+start_gate sg_l (.clk(clk_sys), .start(pb_l0[6]), .z(pb_l0[2]), .out(st_l));
+start_gate sg_r (.clk(clk_sys), .start(pb_r0[6]), .z(pb_r0[2]), .out(st_r));
+start_gate zg_l (.clk(clk_sys), .start(pb_l0[2]), .z(pb_l0[6]), .out(zt_l));
+start_gate zg_r (.clk(clk_sys), .start(pb_r0[2]), .z(pb_r0[6]), .out(zt_r));
+reg  chord_l = 0, chord_r = 0;
+always @(posedge clk_sys) begin
+	if (pb_l0[6] & pb_l0[2]) chord_l <= 1; else if (~|pb_l0 && ~|joy_l[3:0]) chord_l <= 0;
+	if (pb_r0[6] & pb_r0[2]) chord_r <= 1; else if (~|pb_r0 && ~|joy_r[3:0]) chord_r <= 0;
+end
+wire  [5:0] ext_lg = md_en ? {ext_l[5], st_l, ext_l[3:1], zt_l} : 6'd0;
+wire  [5:0] ext_rg = md_en ? {ext_r[5], st_r, ext_r[3:1], zt_r} : 6'd0;
+wire [11:0] pj_l = (chord_l | (pb_l0[6] & pb_l0[2])) ? 12'd0 : pad_joy(joy_l, ext_lg, cfg2);
+wire [11:0] pj_r = (chord_r | (pb_r0[6] & pb_r0[2])) ? 12'd0 : pad_joy(joy_r, ext_rg, cfg2);
+wire [11:0] joy0 = pads_off ? 12'd0 : (joyswap ? pj_r : pj_l) | kjoy;   // player 1
+wire [11:0] joy1 = pads_off ? 12'd0 : (joyswap ? pj_l : pj_r) | kjoy2;  // player 2
+
+// a pad's reset job: the C64 restarts
+reg  [21:0] pad_rst = 0;
+always @(posedge clk_sys) begin
+	if (joy0[8] | joy1[8]) pad_rst <= 22'h3FFFFF;
+	else if (pad_rst != 0) pad_rst <= pad_rst - 1'd1;
+end
+wire core_reset = core_reset_c | (pad_rst != 0);
+
+// paused: a pad's pause job flips it, or the menu while it is open
+reg  pz_d = 0, halt = 0;
+always @(posedge clk_sys) begin
+	pz_d <= joy0[6] | joy1[6];
+	if (core_reset) halt <= 0;
+	else if ((joy0[6] | joy1[6]) & ~pz_d) halt <= ~halt;
+end
+wire paused = (halt | menu_pause) & ~core_reset;
+// (the VIC-II stands still with the rest, so there is no picture then)
+assign vid_blank = paused;
+
+// ------------------------------------------------------------------ the control ports
+// {pot Y's button, pot X's button, fire, right, left, down, up}, 1 = pressed
+wire [6:0] cj0 = {1'b0, joy0[5], joy0[4], joy0[0], joy0[1], joy0[2], joy0[3]};
+wire [6:0] cj1 = {1'b0, joy1[5], joy1[4], joy1[0], joy1[1], joy1[2], joy1[3]};
+wire [7:0] m_x, m_y;
+wire [1:0] m_b;             // {right, left}
+c1351 mouse (.clk_sys(clk_sys), .reset(core_reset), .ps2_mouse(cfg6[24:0]), .potX(m_x), .potY(m_y), .button(m_b));
+// (a 1351's left button is fire, its right one up)
+wire       ms1 = mouse_port == 2'd1, ms2 = mouse_port == 2'd2;
+wire [6:0] cp1 = (p1_port1 ? cj0 : cj1) | (ms1 ? {2'b00, m_b[0], 3'b000, m_b[1]} : 7'd0);
+wire [6:0] cp2 = (p1_port1 ? cj1 : cj0) | (ms2 ? {2'b00, m_b[0], 3'b000, m_b[1]} : 7'd0);
+
+// the keyboard: the firmware's matrix, and SPACE from a pad (PA7, PB4)
+wire [63:0] keys = {cfg4, cfg3} | {3'd0, joy0[9] | joy1[9], 60'd0};
+
+// ------------------------------------------------------------------ the C64
+wire        hsync, vsync;
+wire  [7:0] c_r, c_g, c_b;
+wire [17:0] sid_l, sid_r;
+reg         h_req = 0, dl_d = 0;
+wire        h_ack;
+wire [15:0] h_q;
+c64_machine c64
+(
+	.clk_sys(clk_sys), .reset(core_reset), .ntsc(cfg[1]), .pause(paused),
+	.vic_variant(cfg[3:2]), .palette(cfg[6:4]), .cia_new(cfg[7]), .turbo_mode(cfg[9:8]), .turbo_speed(cfg[11:10]),
+	.sid_ver(cfg[13:12]), .sid_mode(cfg[16:14]), .sid_digifix(cfg[17]), .sid_filter({2{cfg[18]}}),
+	.keys(keys), .restore(k_restore), .joy_a({2'b00, cp1[4:0]}), .joy_b({2'b00, cp2[4:0]}),
+	.pot1(ms1 ? m_x : {8{cp1[5]}}), .pot2(ms1 ? m_y : {8{cp1[6]}}), .pot3(ms2 ? m_x : {8{cp2[5]}}), .pot4(ms2 ? m_y : {8{cp2[6]}}),
+	.hsync(hsync), .vsync(vsync), .r(c_r), .g(c_g), .b(c_b), .audio_l(sid_l), .audio_r(sid_r),
+	// (nothing on the serial bus or the cassette port yet)
+	.iec_data_o(), .iec_clk_o(), .iec_atn_o(), .iec_data_i(1'b1), .iec_clk_i(1'b1),
+	.cass_motor(), .cass_write(), .cass_sense(1'b1), .cass_read(1'b1),
+	.host_req(h_req), .host_we(~dl_rd), .host_a(dl_addr), .host_d(dl_data), .host_be(2'b11), .host_q(h_q), .host_ack(h_ack),
+	.sram_a(sram_a), .sram_dout(sram_dout), .sram_drive(sram_dout_en), .sram_din(sram_din),
+	.sram_oe_n(sram_oe_n), .sram_we_n(sram_we_n), .sram_ub_n(sram_ub_n), .sram_lb_n(sram_lb_n)
+);
+// the control CPU's words
+always @(posedge clk_sys) begin
+	dl_d <= dl_req_t;
+	if (dl_req_t != dl_d) h_req <= 1;
+	if (h_ack) begin
+		h_req    <= 0;
+		dl_ack_t <= ~dl_ack_t;
+		if (dl_rd) dl_q <= h_q;
+	end
+end
+
+// ------------------------------------------------------------------ the picture's place
+// The VIC-II gives a sync at the start of each line and frame; the blanking
+// is made here, as MiSTer's video_sync does: 384 pixels (the screen's 320 in
+// the middle), and 270 lines (PAL) or 240 (NTSC) with the screen's 200 in
+// the middle.  A pixel is four clocks.
+localparam [9:0] PAL_X = 10'd108, NTSC_X = 10'd124;
+localparam [8:0] PAL_Y = 9'd27,   NTSC_Y = 9'd18;
+reg  [1:0] pc = 0;
+reg  [9:0] dot = 0;
+reg  [8:0] ln = 0;
+reg        hs_d = 0, vs_d = 0, fr = 0;
+always @(posedge clk_sys) if (!paused) begin
+	hs_d <= hsync;
+	pc   <= pc + 1'd1;
+	if (hsync & ~hs_d) begin
+		pc  <= 0;
+		dot <= 0;
+		fr  <= 0;
+		ln  <= fr ? 9'd0 : ln + 1'd1;
+	end
+	else if (&pc) dot <= dot + 1'd1;
+	vs_d <= vsync;
+	if (vsync & ~vs_d) fr <= 1;
+end
+wire [9:0] x0 = cfg[1] ? NTSC_X : PAL_X;
+wire [8:0] y0 = cfg[1] ? NTSC_Y : PAL_Y;
+wire [8:0] yn = cfg[1] ? 9'd240 : 9'd270;
+wire [9:0] hs0 = cfg[1] ? 10'd16 : 10'd10;
+reg        r_hbl = 1, r_vbl = 1, r_hs = 0, r_vs = 0, r_ce = 0;
+reg  [5:0] r_r = 0, r_g = 0, r_b = 0;
+always @(posedge clk_sys) begin
+	r_ce <= (pc == 2'd1) && !paused;
+	if (pc == 2'd1) begin
+		r_r <= c_r[7:2]; r_g <= c_g[7:2]; r_b <= c_b[7:2];
+		r_hbl <= !(dot >= x0 && dot < x0 + 10'd384);
+		// (the vertical blanking changes in the horizontal one)
+		if (dot == 10'd4) r_vbl <= !(ln >= y0 && ln < y0 + yn);
+		r_hs <= dot >= hs0 && dot < hs0 + 10'd38;
+		if (dot == hs0) r_vs <= cfg[1] ? ln < 9'd4 : (ln >= 9'd307 && ln < 9'd311);
+	end
+end
+assign vid_r = r_r;  assign vid_g = r_g;  assign vid_b = r_b;
+assign vid_ce = r_ce;
+assign vid_hbl = r_hbl;  assign vid_vbl = r_vbl;
+assign vid_hs = r_hs;    assign vid_vs = r_vs;
+assign vid_border = cfg[28];
+
+// ------------------------------------------------------------------ sound
+// Each SID's 18 bits, halved; what stands still taken away (a one-pole
+// high-pass at about 2 Hz, as the capacitor on a C64's sound output); to
+// signed 16 bits
+wire signed [17:0] sl = sid_l, sr = sid_r;
+wire signed [17:0] sm = $signed({sl[17], sl[17:1]}) + $signed({sr[17], sr[17:1]});
+wire signed [15:0] h_l, h_r;
+hipass_c64 hpl (.clk(clk_sys), .ce(pcm_ce), .x(mono ? sm : sl), .y(h_l));
+hipass_c64 hpr (.clk(clk_sys), .ce(pcm_ce), .x(mono ? sm : sr), .y(h_r));
+reg [1:0] lp_div = 0;
+always @(posedge clk_sys) lp_div <= lp_div == 2'd2 ? 2'd0 : lp_div + 1'd1;   // (about 10.6 MHz)
+lowpass_c64 lpl (.clk(clk_sys), .ce(lp_div == 2'd0), .mode(lp_mode), .x(h_l), .y(pcm_l));
+lowpass_c64 lpr (.clk(clk_sys), .ce(lp_div == 2'd0), .mode(lp_mode), .x(h_r), .y(pcm_r));
+sigma_delta2 dacl (.clk(clk_sys), .din(pcm_l), .dout(audio_l));
+sigma_delta2 dacr (.clk(clk_sys), .din(pcm_r), .dout(audio_r));
+// a sample for HDMI about every 48 kHz
+reg [9:0] snd_div = 0;
+always @(posedge clk_sys) begin
+	pcm_ce  <= snd_div == 10'd655;
+	snd_div <= (snd_div == 10'd655) ? 10'd0 : snd_div + 1'd1;
+end
+
+assign core_status  = {16'd0, paused, 15'd0};
+assign core_status2 = {21'd0, locked_sys, vid_lines};
+assign core_status3 = 32'd0;
+
+endmodule
+
+// halved, and a one-pole high-pass (its state steps at ce, 48 kHz)
+module hipass_c64
+(
+	input                    clk, ce,
+	input      signed [17:0] x,
+	output reg signed [15:0] y = 0
+);
+reg  signed [28:0] acc = 0;
+wire signed [16:0] h  = x[17:1];
+wire signed [16:0] dc = acc[28:12];
+wire signed [17:0] d  = $signed({h[16], h}) - $signed({dc[16], dc});
+always @(posedge clk) begin
+	if (ce) acc <= acc + $signed({{11{d[17]}}, d});
+	y <= d > 18'sd32767 ? 16'sd32767 : d < -18'sd32768 ? -16'sd32768 : d[15:0];
+end
+endmodule
+
+// One-pole low-pass (NEXT7800's lowpass_a78, run on a clock enable): at
+// 10.76 MHz b = 2 puts the pole at 13.4 kHz, b = 1 at 6.7 kHz.
+(* use_dsp = "yes" *)
+module lowpass_c64
+(
+	input                    clk,
+	input                    ce,
+	input             [1:0]  mode,     // 0 off, 1 light, 2 strong
+	input      signed [15:0] x,
+	output reg signed [15:0] y = 0
+);
+reg  signed [24:0] acc = 0;
+wire signed [16:0] d = $signed({x[15], x}) - $signed(acc[24:8]);
+always @(posedge clk) begin
+	if (ce) acc <= acc + d * $signed({1'b0, mode[0], ~mode[0]});
+	y   <= mode != 0 ? acc[23:8] : x;
+end
+endmodule
+
+// Start, held back a little (NEXT7800's): through when held T without Z;
+// a shorter press (no Z) goes through for T when let go
+module start_gate #(parameter [22:0] T = 23'd3150000)   // 0.1 s at 31.5 MHz
+(
+	input      clk,
+	input      start,
+	input      z,
+	output reg out = 0
+);
+reg [22:0] held = 0, pulse = 0;
+reg        zs = 0, was = 0;
+always @(posedge clk) begin
+	was <= start;
+	if (start) begin
+		if (z) zs <= 1;
+		if (held != T) held <= held + 1'd1;
+	end
+	else begin
+		if (was && !zs && held != T) pulse <= T;
+		held <= 0;
+		zs   <= 0;
+	end
+	if (pulse != 0) pulse <= pulse - 1'd1;
+	out <= (start && held == T && !zs && !z) || pulse != 0;
+end
+endmodule

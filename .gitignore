@@ -18,3 +18,8 @@ sim/*/obj/
 *.d81
 *.tap
 *.prg
+sim/system/fw_?.hex
+sim/menu/menu
+sim/**/obj.log
+*.ppm
+*.img

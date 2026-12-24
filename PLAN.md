@@ -1,6 +1,6 @@
 # NEXTC64: plan and state (24 Dec 2026)
 
-A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.1 is the machine only, in simulation. There is no shell, menu or build_all yet, and nothing to put on a Next.** The Next already has an official C64 core; this one is from MiSTer's (MiSTer-devel/C64_MiSTer ba3d793, 18 Dec 2026).
+A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.2 is the first version to build: the C64 with the Next's shell and menu, .prg programs from the SD card. Not yet built in Vivado, not tried on a Next.** The Next already has an official C64 core; this one is from MiSTer's (MiSTer-devel/C64_MiSTer ba3d793, 18 Dec 2026), and is installed in \machines\nextc64 so as not to touch another's folder.
 
 ## Tyke's choices (24 Dec 2026): everything offered
 - Loading: disks D64 and G64 (a 1541, written back), cartridges (CRT) and PRG, tapes (TAP, with a counter), a second drive and D81.
@@ -24,13 +24,12 @@ Yosys LUTs for the XC7A35T (20,800); Vivado has come out about 10 % lower on pas
 | A 1581 | 2,800 | 6502 855, CIA 539, controller 1,192 measured; the rest estimated |
 | Shell: control CPU, SD, pads, video, menu, HDMI | 6,000 | from NEXTMSX's 12,400 less its MSX |
 
-- Everything, with two drives that are each a 1541 or a 1581: about 27,500. **132 %.**
-- Everything except the second drive and D81: about 19,600 (94 %), 18,600 with the cartridge saving. Around 80-85 % in Vivado.
+- Everything, with two drives that are each a 1541 or a 1581: about 27,500. 132 %.
+- **Decided (Tyke, 24 Dec): one core, without the second drive and D81.** About 19,300-19,600 (93-94 %) by these figures, 18,500 with the cartridge saving.
+- 0.2 as written: 12,800 LUTs (7,110 the C64, 3,770 the control CPU and I/O, 1,890 video): 61 %; about 24 block RAM tiles of 50.
 - Save states are not in any of these figures and are not measured.
 
-Proposed (Tyke to decide): two cores from one source, as NEXTSNES and NEXTSNESFX. NEXTC64 with everything but the second drive and D81; a second core with two 1541s, one of which can be a 1581 (D81) instead, without cartridges, OPL2 and the second SID: about 19,700 (95 %) by the same figures, so tight.
-
-## Clocks: exact for both PAL and NTSC (next/clocks_c64.v, not yet built)
+## Clocks: exact for both PAL and NTSC (next/clocks_c64.v)
 - PAL 27 x 7 / 6 = 31.5 MHz: a line is 2,016 clocks = two 864-clock 576p lines = three 1,584-clock 720p lines.
 - NTSC 27 x 40 / 33 = 32.727 MHz: a line is 2,080 clocks = two 858-clock 480p lines = three 1,573-clock 720p lines.
 - So no HDMI line is ever short (the shared rule from NEXTMSX 0.7).
@@ -40,26 +39,28 @@ Proposed (Tyke to decide): two cores from one source, as NEXTSNES and NEXTSNESFX
 - No clk_mem and no two-slot sequencer, which differs from the shared rule: there are 32 clk_sys clocks to each 6510 clock, so the SRAM does 16 accesses a microsecond on clk_sys alone: eight places for the C64 (it uses two, or five with turbo) and eight for the control CPU, the drives and the REU.
 - MiSTer's G64 / D64 tracks sit in DDR3; here they go in SRAM. MiSTer's own Linux side turns D64 into GCR; here the firmware must.
 
-## Checked, in simulation only (sim/build.sh, sim/tb.cpp)
-- PAL and NTSC start to BASIC with 38,911 bytes free; 312 and 263 lines; every line 2,016 or 2,080 clocks.
-- Typing on a PS/2 keyboard: five POKEs run; the SID's output moves (not listened to), the border changes colour (docs/first_boot.png, PAL left, NTSC right).
-- The SRAM's rules (address and data steady while WE is low, no OE with it): none broken. 58 million host port reads made while the C64 ran, all right.
+## Checked, in simulation only
+- sim/build.sh, the C64 alone: PAL and NTSC start to BASIC; 312 and 263 lines, every line 2,016 or 2,080 clocks; millions of host port reads right while it runs.
+- sim/system, the whole core with the real firmware and an SD card image, PAL and NTSC: the ROMs are found by their contents, the C64 starts, a .prg is loaded and RUN (its variables work, so BASIC's pointers are right). On the Next's keyboard ?"A!" and ENTER, with Symbol Shift, gives A!. No SRAM rule broken. (The first run broke them: 0.1 let the data go half a clock before WE rose. Fixed in 0.2.)
+- sim/video, the output's timing: 720p, 576p and 480p, PAL and NTSC: every line 1584 / 1573 (720p) or 864 / 858 clocks, the screen in the middle.
+- sim/menu, the firmware on a PC: every page.
+- tools/elab_check.py: no errors. (The VHDL is checked by ghdl.)
 
 ## Not checked
-Games, the joystick, the mouse, turbo, the second SID, the 8580, timing in Vivado. Drives, cartridges, tape and REU are not connected yet (cartridge.v, reu.v and c1351.v are here, unused).
+On a Next, nothing. In Vivado: that the VHDL and Verilog join, timing. Joysticks, mouse, turbo, the second SID's sound, the 8580, RESTORE, games of any kind. 720p at 50 Hz is 936 lines a frame, not the standard 750: some monitors may refuse it (576p is the standard one).
 
 ## Changes to MiSTer's files
-- fpga64_buslogic.vhd, fpga64_sid_iec.vhd: the ROMs taken out, rom_sel and cyc added.
+- fpga64_buslogic.vhd, fpga64_sid_iec.vhd: the ROMs taken out, rom_sel and cyc added; the PS/2 decoder replaced by the firmware's matrix (c64_matrix.vhd). c64_ports.vhd is a wrapper with std_logic_vector ports only.
 - cpu_6510, fpga64_rgbcolor, spram, T65 and the SID files: written so that ghdl, Verilator and Yosys take them; no change in what they do is intended.
 
 ## Next steps
-1. Tyke's decision on one core or two.
-2. The shell from NEXTMSX: video for 63 / 65-cycle lines, 576p for PAL, firmware menu, ROM files from /c64/system, PRG loading, build_all. The first version to try on a Next.
-3. The 1541 with D64, then G64; then cartridges, tape, REU, sound add-ons.
+1. Tyke builds 0.2 and tries it.
+2. The 1541 with D64, then G64, and the drive's track and light on the screen.
+3. Cartridges, REU and GeoRAM; tape; fast loading; OPL2 and DigiMax; paddles; the SID filter's settings.
 4. Save states, last, if there is room.
 
 ## No ROMs
-No Commodore ROMs in the repository or a release (as NEXTMSX: taken from there, for Tyke to confirm). The user puts BASIC, KERNAL, character and 1541 ROM dumps in /c64/system.
+No Commodore ROMs in the repository or a release (as NEXTMSX: taken from there, for Tyke to confirm). The user puts them in /c64/system; they are told apart by their contents (fw/main.c).
 
 ## Cores-screen picture
 Not made yet. Meant to be Evan-Amos's public-domain photo, Commodore-64-Computer-FL.jpg on Wikimedia Commons; Wikimedia refused the download (too many requests) on 24 Dec.
