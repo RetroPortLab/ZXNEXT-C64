@@ -265,6 +265,7 @@ module ez_rom
 	output logic        mem_we
 );
 
+logic mem_rom_sel;   // (NEXTC64: declared before its use)
 logic  [7:0] dq0_out;
 logic        dq0_oe;
 logic [18:0] mem0_addr;
@@ -338,7 +339,6 @@ end
 
 assign mem_oe = ~mem_cycle_q & mem_cycle & mem_req_en;
 
-logic mem_rom_sel;
 always_ff @(posedge clk) begin
 	if(mem_oe) begin
 		if(mem0_req && mem1_req) mem_rom_sel <= ~mem_rom_sel;

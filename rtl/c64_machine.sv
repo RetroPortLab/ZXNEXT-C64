@@ -14,8 +14,15 @@
 // SRAM map (bytes; words are little-endian):
 //   0x000000  the C64's 64 KB           0x010000  BASIC 8 KB, KERNAL 8 KB
 //   0x014000  character ROM 4 KB        0x018000  drive ROM, up to 32 KB
-//   0x020000  the disk, 8 KB a half track 0x100000  cartridge, 1 MB
-//   0x200000  REU or GeoRAM, 2 MB
+//   0x020000  the disk, 8 KB a half track 0x0F0000  a cartridge's RAM, 64 KB
+//   0x100000  cartridge, 1 MB           0x200000  REU or GeoRAM, 2 MB
+//
+// (0.7) The cartridge port has MiSTer's cartridge.v in it.  That stands
+// between the C64 and its memory as it does there: it turns the C64's
+// address into one in its own map (C64 0, cartridge RAM 0x010000, ROM banks
+// 0x200000, GeoRAM 0xC00000), which is turned into the SRAM's here.  Its own
+// accesses (I/O 1 and 2 at clock 16, an EasyFlash's flash at clock 4) fall on
+// the C64's clocks.
 //
 // GPL-3.0 (Tyke / Retro Port Lab)
 module c64_machine
@@ -50,6 +57,17 @@ module c64_machine
 	// the serial bus
 	output        iec_data_o, iec_clk_o, iec_atn_o,
 	input         iec_data_i, iec_clk_i,
+
+	// the cartridge port: what the control CPU read from the .crt file
+	input   [7:0] cart_id,       // the cartridge's type (255: none, 99: a GeoRAM)
+	input         cart_exrom, cart_game,
+	input         cart_loading,  // (its rise: the banks are forgotten)
+	input         cart_bank_wr,  // one clock: a CHIP packet,
+	input   [7:0] cart_bank_num, //   its bank,
+	input   [7:0] cart_bank_addr,//   where it is in the cartridge's 1 MB, in 8 KB,
+	input         cart_bank_hi,  //   at A000 or E000 (else 8000),
+	input         cart_bank_16k, //   16 KB long
+	input         cart_button,   // the freeze button
 
 	// tape
 	output        cass_motor, cass_write,
@@ -88,19 +106,21 @@ wire  [7:0] ram_d;
 wire        ram_ce, ram_we;
 wire  [1:0] rom_sel;
 wire  [4:0] cyc;
+wire        game, exrom, io_rom, cart_oe, cart_nmi, nmi_ack, romL, romH, umax_romh, ioe, iof, x_ce, x_we;
+wire  [7:0] cart_io, cart_q, x_d;
+wire [24:0] x_a;
 reg   [7:0] ram_q = 0;
 
 c64_ports c64
 (
 	.clk32(clk_sys), .reset_n(~reset), .pause(pause), .pause_out(),
 	.keys(keys),
-	.ramAddr(ram_a), .ramDin(ram_q), .ramDout(ram_d), .ramCE(ram_ce), .ramWE(ram_we), .rom_sel(rom_sel), .cyc(cyc),
+	.ramAddr(ram_a), .ramDin(cart_q), .ramDout(ram_d), .ramCE(ram_ce), .ramWE(ram_we), .rom_sel(rom_sel), .cyc(cyc),
 	.io_cycle(), .ext_cycle(), .refresh(),
 	.cia_mode(cia_new), .turbo_mode(turbo_mode), .turbo_speed(turbo_speed),
 	.vic_variant(vic_variant), .ntscMode(ntsc), .hsync(hsync), .vsync(vsync), .palette(palette), .r(r), .g(g), .b(b),
-	// (the cartridge port: nothing in it yet)
-	.game(1'b1), .exrom(1'b1), .io_rom(1'b0), .io_ext(1'b0), .io_data(8'hFF), .irq_n(1'b1), .nmi_n(~restore), .nmi_ack(),
-	.romL(), .romH(), .UMAXromH(), .IOE(), .IOF(),
+	.game(game), .exrom(exrom), .io_rom(io_rom), .io_ext(cart_oe), .io_data(cart_io), .irq_n(1'b1), .nmi_n(~(restore | cart_nmi)), .nmi_ack(nmi_ack),
+	.romL(romL), .romH(romH), .UMAXromH(umax_romh), .IOE(ioe), .IOF(iof),
 	.dma_req(1'b0), .dma_cycle(), .dma_addr(16'd0), .dma_dout(8'd0), .dma_din(), .dma_we(1'b0), .irq_ext_n(1'b1),
 	.joyA(joy_a), .joyB(joy_b), .pot1(pot1), .pot2(pot2), .pot3(pot3), .pot4(pot4),
 	.audio_l(audio_l), .audio_r(audio_r), .sid_filter(sid_filter), .sid_ver(sid_ver), .sid_mode(sid_mode), .sid_cfg(4'd0),
@@ -112,8 +132,27 @@ c64_ports c64
 	.cass_motor(cass_motor), .cass_write(cass_write), .cass_sense(cass_sense), .cass_read(cass_read)
 );
 
-// where the C64's byte is
-wire [21:0] c_a = rom_sel[1] ? {10'h014, ram_a[11:0]} :
+cartridge cartridge
+(
+	.clk32(clk_sys), .reset_n(~reset),
+	.cart_loading(cart_loading), .cart_id(cart_id), .cart_exrom(cart_exrom), .cart_game(cart_game),
+	.cart_bank_hi(cart_bank_hi), .cart_bank_16k(cart_bank_16k), .cart_bank_num(cart_bank_num), .cart_bank_addr(cart_bank_addr),
+	.cart_bank_wr(cart_bank_wr), .cart_boot(1'b1),
+	.exrom(exrom), .game(game),
+	.romL(romL), .romH(romH), .UMAXromH(umax_romh), .IOE(ioe), .IOF(iof),
+	.mem_write(ram_we), .mem_ce(ram_ce), .mem_ce_out(x_ce), .mem_write_out(x_we),
+	.mem_in(ram_q), .mem_out(x_d), .mem_addr(x_a), .mem_req(), .mem_cycle(cyc[4:2] == 3'd1),
+	.IO_rom(io_rom), .IO_rd(cart_oe), .IO_data(cart_io),
+	.addr_in(ram_a), .data_in(ram_d), .data_out(cart_q),
+	.freeze_key(cart_button), .mod_key(1'b0), .nmi(cart_nmi), .nmi_ack(nmi_ack)
+);
+
+// where the C64's byte is: in the cartridge's GeoRAM, ROM or RAM, else in a
+// ROM of the C64's or its RAM
+wire [21:0] c_a = x_a[23]    ? {1'b1, x_a[20:0]} :
+                  x_a[21]    ? {2'b01, x_a[19:0]} :
+                  x_a[16]    ? {6'h0F, x_a[15:0]} :
+                  rom_sel[1] ? {10'h014, ram_a[11:0]} :
                   rom_sel[0] ? {8'h04, ram_a[14], ram_a[12:0]} :        // A000-BFFF: BASIC, E000-FFFF: KERNAL
                                {6'd0, ram_a};
 reg   c_rd = 0, c_hi = 0, h_run = 0, d_run = 0, d_hi = 0, we_now = 0;
@@ -127,15 +166,15 @@ always @(posedge clk_sys) begin
 	host_ack <= 0;
 	we_now   <= 0;
 	if (!cyc[0]) begin sram_drive <= 16'd0; sram_oe_n <= 0; end   // (an access's two clocks are over)
-	if (slot_c & ram_ce) begin
+	if (slot_c & x_ce) begin
 		sram_a     <= c_a[21:1];
-		sram_dout  <= {ram_d, ram_d};
-		sram_ub_n  <= ram_we & ~c_a[0];
-		sram_lb_n  <= ram_we &  c_a[0];
-		sram_drive <= {16{ram_we}};
-		sram_oe_n  <= ram_we;
-		we_now     <= ram_we;
-		c_rd       <= ~ram_we;
+		sram_dout  <= {x_d, x_d};
+		sram_ub_n  <= x_we & ~c_a[0];
+		sram_lb_n  <= x_we &  c_a[0];
+		sram_drive <= {16{x_we}};
+		sram_oe_n  <= x_we;
+		we_now     <= x_we;
+		c_rd       <= ~x_we;
 		c_hi       <= c_a[0];
 	end
 	if (c_rd) ram_q <= c_hi ? sram_din[15:8] : sram_din[7:0];

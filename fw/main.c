@@ -11,6 +11,7 @@
 #include "input.h"
 #include "c64keys.h"
 #include "d64.h"
+#include "crt.h"
 #include "fatfs/ff.h"
 #include "version.h"     // CORE_VERSION, made from ../VERSION by the Makefile or tools/build_fw.ps1
 
@@ -29,6 +30,8 @@ static int home_card;            // the card with /c64: the default drive
 // ------------------------------------------------------------ settings
 static char prog[PATH_LEN];      // the program last loaded (a .prg)
 static char disk[PATH_LEN];      // the disk in the drive (a .d64 or .g64)
+static char cart[PATH_LEN];      // the cartridge in the port (a .crt)
+static uint8_t georam;           // a 2 MB GeoRAM in the port when no cartridge is
 static uint8_t drive_light = 1;  // the drive's light and track shown on the screen
 static uint8_t last_disk;        // the last thing started was the disk, not a program
 static char sysname[40];         // a folder of other ROMs in /c64/system (empty: the ones in /c64/system itself)
@@ -94,12 +97,12 @@ static const struct { const char *key; uint8_t *v; uint8_t max; } cfg_num[] = {
 	{ "job_x", &job[4], JOBS - 1 }, { "job_a", &job[5], JOBS - 1 }, { "job_start", &job[6], JOBS - 1 }, { "job_mode", &job[7], JOBS - 1 },
 	{ "aspect43", &aspect43, 1 }, { "scanlines", &scanlines, 3 }, { "crt_mask", &crt_mask, 2 }, { "composite_blend", &cblend, 1 },
 	{ "lowpass", &lowpass, 2 }, { "hdmi_audio", &hdmi_audio, 1 }, { "autoload", &autoload, 1 },
-	{ "last_was_disk", &last_disk, 1 }, { "drive_light", &drive_light, 1 },
+	{ "last_was_disk", &last_disk, 1 }, { "drive_light", &drive_light, 1 }, { "georam", &georam, 1 },
 	{ "keys_by_character", &kb_chars, 1 }, { "pc_keyboard_us", &kb_pc_us, 1 },
 };
 #define CFG_NUMS (sizeof(cfg_num) / sizeof(cfg_num[0]))
 static const struct { const char *key; char *v; uint16_t len; } cfg_str[] = {
-	{ "roms", sysname, sizeof(sysname) }, { "program", prog, PATH_LEN }, { "disk", disk, PATH_LEN },
+	{ "roms", sysname, sizeof(sysname) }, { "program", prog, PATH_LEN }, { "disk", disk, PATH_LEN }, { "cartridge", cart, PATH_LEN },
 };
 #define CFG_STRS (sizeof(cfg_str) / sizeof(cfg_str[0]))
 
@@ -374,6 +377,39 @@ static uint32_t pend_t;
 
 // The ROMs into the SRAM and the C64 switched on.  0: a ROM is missing
 // (status_msg says which).
+// ------------------------------------------------------------ the cartridge
+// cart[] is put in the SRAM (fw/crt.c) when the C64 is next started, and
+// stays there over resets until another is chosen or it is taken out.
+static FIL *crt_f;
+static uint8_t cart_in;          // cart[] is the one in the SRAM (0: nothing is; 2: nothing, and the core knows)
+static uint32_t btn_until;       // the freeze button is held until then
+
+int crt_file_read(uint32_t off, uint8_t *b, unsigned n) { UINT k; return f_lseek(crt_f, off) == FR_OK && f_read(crt_f, b, n, &k) == FR_OK && k == n; }
+void crt_mem_at(uint32_t waddr) { sram_wait(); DL_ADDR = waddr; }
+void crt_mem_put(uint16_t w) { DL_DATA = w; }
+void crt_reg(int which, uint32_t v) { sram_wait(); IMG_SIZE = v; IMG_MOUNT = which; }
+
+// (the core is stopped)  0: cart[] can't be used; it is forgotten and status_msg says why
+static __attribute__((noinline)) int cart_apply(void)
+{
+	static FIL f;
+	FILINFO fi;
+	if (cart[0] && cart_in == 1) return 1;
+	if (!cart[0]) { if (cart_in != 2) crt_none(georam); cart_in = 2; return 1; }
+	int r = CRT_READ;
+	if (f_stat(cart, &fi) == FR_OK && f_open(&f, cart, FA_READ) == FR_OK) {
+		crt_f = &f;
+		r = crt_load((uint32_t)fi.fsize);
+		f_close(&f);
+		sram_wait();
+	}
+	if (r == CRT_OK) { cart_in = 1; return 1; }
+	crt_none(georam); cart_in = 2; cart[0] = 0;
+	if (r == CRT_TYPE) snprintf_(status_msg, sizeof(status_msg), "Cartridge type %d isn't known", crt_type());
+	else strlcpy_(status_msg, r == CRT_NOT ? "Not a cartridge file" : r == CRT_BIG ? "Cartridge bigger than 1 MB" : "Can't read the cartridge", sizeof(status_msg));
+	return 0;
+}
+
 static int c64_start(void)
 {
 	status_msg[0] = 0;
@@ -388,6 +424,7 @@ static int c64_start(void)
 	DL_ADDR = SRAM_C64;
 	for (uint32_t i = 0; i < 0x8000; i++) DL_DATA = i & 32 ? 0xFFFF : 0;
 	sram_wait();
+	cart_apply();                // (if it can't be used the C64 starts without it, and status_msg says why)
 	cfg_shadow |= CC_RUN; core_write();
 	running = 1;
 	return 1;
@@ -466,6 +503,7 @@ static int prog_start(void)
 	if (f_stat(prog, &fi) != FR_OK || f_open(&f, prog, FA_READ) != FR_OK) { strlcpy_(status_msg, "Can't open the program", sizeof(status_msg)); return 0; }
 	f_close(&f);
 	if (fi.fsize < 3 || fi.fsize > 0x10002) { strlcpy_(status_msg, "Not a C64 program", sizeof(status_msg)); return 0; }
+	cart[0] = 0;                 // (a cartridge would start in its place)
 	if (!c64_start()) return 0;
 	pend = 1; pend_t = millis();
 	last_disk = 0;
@@ -477,6 +515,7 @@ static int prog_start(void)
 static int disk_run(void)
 {
 	if (!disk_in) return 0;
+	cart[0] = 0;                 // (a cartridge would start in its place)
 	if (!c64_start()) return 0;
 	pend = 3; pend_t = millis();
 	last_disk = 1;
@@ -619,8 +658,8 @@ static const char *drive_name(const char *n)
 	return b;
 }
 
-static uint8_t list_disks;       // the file list is for the Disk line (else Program)
-static int ext_ok(const char *name) { return list_disks ? ext_is(name, ".d64") || ext_is(name, ".g64") : ext_is(name, ".prg"); }
+static uint8_t list_disks;       // the file list is for: 0 Program, 1 Disk, 2 Cartridge
+static int ext_ok(const char *name) { return list_disks == 2 ? ext_is(name, ".crt") : list_disks ? ext_is(name, ".d64") || ext_is(name, ".g64") : ext_is(name, ".prg"); }
 
 static void win_load(const char *key, int mode)
 {
@@ -667,8 +706,8 @@ static uint8_t klearn;           // a job waits for its key
 static int kjobs(void) { return kwho == 2 ? 2 : 6; }
 static int kidx(int a) { return kwho == 2 ? KM_CON + 1 + a : kwho * 6 + a; }
 
-enum { MI_PROG, MI_DISK, MI_DISKRUN, MI_RESET, MI_MACH, MI_CTRL, MI_KEYS, MI_VIDEO, MI_SOUND, MI_EXIT, MAIN_ITEMS };
-enum { HI_SYS, HI_TV, HI_VIC, HI_CIA, HI_TURBO, HI_TSPEED, HI_MOUSE, HI_LIGHT, HI_RUN, HI_PAUSE, HI_AUTO, HI_BACK, MACH_ITEMS };
+enum { MI_PROG, MI_DISK, MI_DISKRUN, MI_CART, MI_RESET, MI_MACH, MI_CTRL, MI_KEYS, MI_VIDEO, MI_SOUND, MI_EXIT, MAIN_ITEMS };
+enum { HI_SYS, HI_TV, HI_VIC, HI_CIA, HI_TURBO, HI_TSPEED, HI_MOUSE, HI_LIGHT, HI_GEO, HI_RUN, HI_PAUSE, HI_AUTO, HI_BACK, MACH_ITEMS };
 enum { CI_MDPAD, CI_SWAP, CI_PORT, CI_JOB0, CI_DEFAULT = CI_JOB0 + 6, CI_BACK, CTRL_ITEMS };
 enum { VI_HDMI, VI_SHAPE, VI_BORDER, VI_PALETTE, VI_SCAN, VI_MASK, VI_CBLEND, VI_VGA, VI_HX, VI_HY, VI_RX, VI_RY, VI_BACK, VIDEO_ITEMS };
 enum { SI_SID1, SI_SID2AT, SI_SID2, SI_FILTER, SI_DIGI, SI_MONO, SI_LOWPASS, SI_AUDIO, SI_BACK, SOUND_ITEMS };
@@ -740,6 +779,8 @@ static void draw_menu(void)
 		osd_item(1 + MI_DISK,  IC_FLOPPY, "Disk", menu_sel == MI_DISK ? scrolled(dk, 18) : dk, menu_sel == MI_DISK, 0);
 		osd_item(1 + MI_DISKRUN, IC_FLOPPY, "Load and run the disk", 0, menu_sel == MI_DISKRUN, 0);
 		if (!disk_in && menu_sel != MI_DISKRUN) osd_style(1 + MI_DISKRUN, ST_DIM);
+		const char *ct = cart[0] ? basename_(cart) : georam ? "GeoRAM" : "none";
+		osd_item(1 + MI_CART,  IC_CHIPSET, "Cartridge", menu_sel == MI_CART ? scrolled(ct, 18) : ct, menu_sel == MI_CART, 0);
 		osd_item(1 + MI_RESET, IC_RESET, "Reset the C64", 0, menu_sel == MI_RESET, 0);
 		osd_item(1 + MI_MACH,  IC_CHIPSET, "Machine", 0, menu_sel == MI_MACH, 0);
 		osd_item(1 + MI_CTRL,  IC_JOYSTICK, "Controls", 0, menu_sel == MI_CTRL, 0);
@@ -748,11 +789,12 @@ static void draw_menu(void)
 		osd_item(1 + MI_SOUND, IC_AUDIO, "Sound", 0, menu_sel == MI_SOUND, 0);
 		osd_item(1 + MI_EXIT,  IC_EXIT, "Exit menu", 0, menu_sel == MI_EXIT, 0);
 		if (sys_info[0]) { snprintf_(v, sizeof(v), " %s, %s", ntsc ? "NTSC" : "PAL", sys_info); osd_print(14, v, 0); osd_style(14, ST_DIM); }
-		osd_rule(1 + MI_DISKRUN); osd_rule(1 + MI_RESET); osd_rule(1 + MI_SOUND);
+		osd_rule(1 + MI_CART); osd_rule(1 + MI_RESET); osd_rule(1 + MI_SOUND);
 		if (!sd_mounted) draw_footer("No SD card (FAT32 or exFAT)", 1);
 		else if (status_msg[0]) draw_footer(status_msg, 1);
 		else if (menu_sel == MI_PROG) draw_footer("Enter choose  \x1f again  \x1e none", 0);
 		else if (menu_sel == MI_DISK) draw_footer(disk_in ? disk_ro ? "Enter choose  \x1e take out (read only)" : "Enter choose  \x1e take it out" : "Enter choose a disk", 0);
+		else if (menu_sel == MI_CART) draw_footer(cart[0] ? "Enter choose \x1f button \x1e out" : "Enter choose a cartridge", 0);
 		else if (menu_sel == MI_DISKRUN) draw_footer("Enter: LOAD\"*\",8,1 and RUN", 0);
 		else draw_footer("Enter select   Esc close", 0);
 	}
@@ -766,6 +808,7 @@ static void draw_menu(void)
 		osd_item(1 + HI_TSPEED, IC_CPU, "Turbo speed", tspeed_names[tspeed], menu_sel == HI_TSPEED, 1);
 		osd_item(1 + HI_MOUSE,  IC_JOYSTICK, "Mouse", mouse_names[mouse], menu_sel == HI_MOUSE, 1);
 		osd_item(1 + HI_LIGHT,  IC_FLOPPY, "Drive light", drive_light ? "on screen" : "off", menu_sel == HI_LIGHT, 1);
+		osd_item(1 + HI_GEO,    IC_CHIPSET, "GeoRAM", georam ? "2 MB" : "none", menu_sel == HI_GEO, 1);
 		osd_item(1 + HI_RUN,    IC_FILE, "Run a program", autorun ? "when loaded" : "by hand", menu_sel == HI_RUN, 1);
 		osd_item(1 + HI_PAUSE,  IC_MACHINE, "Pause with the menu", pause_menu ? "on" : "off", menu_sel == HI_PAUSE, 1);
 		osd_item(1 + HI_AUTO,   IC_TRACK, "Start last game", autoload ? "on" : "off", menu_sel == HI_AUTO, 1);
@@ -876,7 +919,7 @@ static void draw_menu(void)
 		draw_footer(menu_sel == SI_BACK ? "Enter select   Esc back" : "\x1e \x1f change   Esc back", 0);
 	}
 	else {
-		draw_title(list_disks ? "Choose a disk" : "Choose a program");
+		draw_title(list_disks == 2 ? "Choose a cartridge" : list_disks ? "Choose a disk" : "Choose a program");
 		for (int i = 0; i < 13; i++) {
 			int n = menu_top + i;
 			if (i >= wn) break;
@@ -890,8 +933,8 @@ static void draw_menu(void)
 		osd_print(1, v, 0);
 		osd_style(1, ST_DIM);
 		osd_rule(1);
-		if (!file_count) osd_item(3, 0, list_disks ? "No .d64 or .g64 disks here" : "No .prg files here", 0, 0, 0);
-		draw_footer(list_disks ? ".d64 and .g64 disks" : ".prg programs", 0);
+		if (!file_count) osd_item(3, 0, list_disks == 2 ? "No .crt cartridges here" : list_disks ? "No .d64 or .g64 disks here" : "No .prg files here", 0, 0, 0);
+		draw_footer(list_disks == 2 ? ".crt cartridges" : list_disks ? ".d64 and .g64 disks" : ".prg programs", 0);
 	}
 	osd_update();
 }
@@ -918,7 +961,7 @@ static void menu_close(void)
 
 static void open_files(int disks)
 {
-	const char *was = disks ? disk : prog;
+	const char *was = disks == 2 ? cart : disks ? disk : prog;
 	menu_mode = M_FILES;
 	// (0.4) where the last program (0.5: or disk) came from, else where this
 	// list was left (/c64/programs, /c64/disks to start with); /c64 if that
@@ -927,7 +970,7 @@ static void open_files(int disks)
 		strlcpy_(cur_dir, was, sizeof(cur_dir));
 		char *s = strrchr(cur_dir, '/'); if (s) *s = 0; else cur_dir[0] = 0;
 	}
-	else if (disks != list_disks) strcpy(cur_dir, disks ? "/c64/disks" : "/c64/programs");
+	else if (disks != list_disks) strcpy(cur_dir, disks == 2 ? "/c64/carts" : disks ? "/c64/disks" : "/c64/programs");
 	list_disks = disks;
 	DIR d; if (f_opendir(&d, cur_dir[0] ? cur_dir : "/") != FR_OK) strcpy(cur_dir, "/c64"); else f_closedir(&d);
 	win_start(was[0] ? basename_(was) : 0);
@@ -963,6 +1006,15 @@ static __attribute__((noinline)) void menu_key(int k)
 				else if (!(roms & HAVE_DRIVE) && running) strlcpy_(status_msg, "No 1541 ROM in /c64/system", sizeof(status_msg));
 				else open_files(1);
 				break;
+			case MI_CART:
+				if (k == MK_LEFT) { if (cart[0]) { cart[0] = 0; c64_start(); cfg_save(); } }
+				else if (k == MK_RIGHT && cart[0]) {
+					// its freeze button, for a fifth of a second, back in the C64
+					c64_cart_button = 1; CORE_CFG5 = 2; btn_until = millis() + 200;
+					menu_close(); return;
+				}
+				else open_files(2);
+				break;
 			case MI_DISKRUN:
 				if (k == MK_ENTER && disk_in) { draw_footer("Starting the C64...", 0); osd_update(); if (disk_run()) { cfg_save(); menu_close(); return; } }
 				break;
@@ -993,6 +1045,7 @@ static __attribute__((noinline)) void menu_key(int k)
 			case HI_TSPEED: tspeed = step3(tspeed, k); break;
 			case HI_MOUSE:  mouse = step3(mouse, k); break;
 			case HI_LIGHT:  drive_light = !drive_light; break;
+			case HI_GEO:    georam = !georam; cart_in = 0; mach_dirty = 1; break;
 			case HI_RUN:    autorun = !autorun; break;
 			case HI_PAUSE:  pause_menu = !pause_menu; break;
 			case HI_AUTO:   autoload = !autoload; break;
@@ -1122,7 +1175,7 @@ static __attribute__((noinline)) void menu_key(int k)
 			if (menu_top + wn < file_count) { menu_top += wn; win_load(SLOTP(wn - 1), 0); menu_sel = menu_top; }
 			else if (file_count) menu_sel = file_count - 1;
 			break;
-		case MK_ESC: case MK_BACK: menu_mode = M_MAIN; menu_sel = list_disks ? MI_DISK : MI_PROG; break;
+		case MK_ESC: case MK_BACK: menu_mode = M_MAIN; menu_sel = list_disks == 2 ? MI_CART : list_disks ? MI_DISK : MI_PROG; break;
 		case MK_ENTER:
 			if (!file_count) break;
 			if (ISDIR(menu_sel)) {
@@ -1134,6 +1187,17 @@ static __attribute__((noinline)) void menu_key(int k)
 			else {
 				static char path[PATH_LEN];
 				snprintf_(path, sizeof(path), "%s/%s", cur_dir, FNAME(menu_sel));
+				if (list_disks == 2) {
+					// into the port, and the C64 starts with it
+					draw_footer("Loading...", 0); osd_update();
+					menu_mode = M_MAIN; menu_sel = MI_CART;
+					strlcpy_(cart, path, PATH_LEN);
+					cart_in = 0;
+					int ok = c64_start() && cart[0];
+					cfg_save();
+					if (ok) { menu_close(); return; }
+					break;
+				}
 				if (list_disks) {
 					// into the drive, and the menu goes to "Load and run the disk":
 					// Enter for that, or back to the C64 for a change of disk
@@ -1267,14 +1331,16 @@ int main(void)
 	// "Start last game", the program or the disk that was started last
 	int ok = sd_mounted && c64_start();
 	if (ok && disk[0] && !disk_insert()) { disk[0] = 0; status_msg[0] = 0; }
-	int last = ok && autoload && (last_disk ? disk_in : prog[0] != 0);
+	// (a cartridge left in the port has started by itself)
+	int last = ok && !cart[0] && autoload && (last_disk ? disk_in : prog[0] != 0);
 	if (last) last = last_disk ? disk_run() : prog_start();
-	if (!ok || !last) menu_open();
+	if (!ok || !(last || cart[0])) menu_open();
 	input_pads(1);
 	for (;;) {
 		input_poll();
 		prog_poll();
 		disk_poll();
+		if (c64_cart_button && (int32_t)(millis() - btn_until) >= 0) { c64_cart_button = 0; CORE_CFG5 = 0; }
 		if ((osd_visible() || input_pads_held()) != joyoff_set) core_write();
 		POST = 0x80 | ((millis() >> 9) & 0x3F);
 		uint32_t mp;

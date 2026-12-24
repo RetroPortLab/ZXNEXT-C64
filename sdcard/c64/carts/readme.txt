@@ -1,1 +1,1 @@
-NEXTC64: put your .crt cartridges (from a later version of the core) here, in any folders you like.
+NEXTC64: put your .crt cartridges here, in any folders you like.

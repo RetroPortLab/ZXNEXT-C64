@@ -9,4 +9,5 @@ extern uint8_t kb_pc_us;       // the PC keyboard is a US one (else UK)
 extern uint8_t kb_from_next;   // the key comes from the Next's own keyboard (its symbols are sent as a US PC's)
 void c64_key(uint16_t k, int down);   // k: PS/2 set 2 code | 0x100 for E0
 void c64_keys_clear(void);
+extern uint8_t c64_cart_button;  // the cartridge's freeze button (core_cfg5[1])
 #endif

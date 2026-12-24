@@ -19,6 +19,8 @@ next/picorv32.v
 next/video_c64.v
 rtl/c64/c1351.v
 rtl/c64/mos6526.v
+rtl/c64/cartridge.v
+rtl/c64/am29f040.sv
 rtl/c64_machine.sv
 rtl/c1541/lfsr.v
 rtl/c1541/c1541_direct_gcr.sv

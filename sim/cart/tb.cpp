@@ -1,0 +1,76 @@
+// NEXTC64 cartridge bench: the C64 alone with a .crt put in the SRAM and
+// described to the core by the firmware's own code (fw/crt.c).
+//   tb roms-folder file.crt|geo|none frames
+// Prints the first bytes of the screen's memory and the screen.  With "geo"
+// it waits for BASIC and tries the GeoRAM with POKE and PEEK.
+#include "Vc64_machine.h"
+#include "verilated.h"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+#include "../../fw/crt.h"
+static uint16_t ram[1<<21];
+static std::vector<uint8_t> file;
+static uint32_t mem_at;
+struct Reg { int which; uint32_t v; };
+static std::vector<Reg> regs;
+extern "C" {
+int crt_file_read(uint32_t off,uint8_t*b,unsigned n){if(off+n>file.size())return 0;memcpy(b,&file[off],n);return 1;}
+void crt_mem_at(uint32_t w){mem_at=w;}
+void crt_mem_put(uint16_t w){ram[mem_at++]=w;}
+void crt_reg(int which,uint32_t v){regs.push_back({which,v});}
+}
+static void load(const std::string&f,int at){FILE*h=fopen(f.c_str(),"rb");if(!h){printf("no %s\n",f.c_str());exit(1);}int c;while((c=fgetc(h))!=EOF){uint16_t&w=ram[at>>1];w=(at&1)?(w&0xFF)|(c<<8):(w&0xFF00)|c;at++;}fclose(h);}
+static int peek(int a){return ((a&1)?ram[a>>1]>>8:ram[a>>1])&0xFF;}
+static void poke(int a,int v){uint16_t&w=ram[a>>1];w=(a&1)?(w&0xFF)|(v<<8):(w&0xFF00)|v;}
+static void type(const char*s){int n=0;for(;*s;s++)poke(0x277+n++,(uint8_t)*s);poke(0xC6,n);}
+static std::string line(int r){std::string s;for(int q=0;q<40;q++){int b=peek(0x400+r*40+q)&0x7F;s+=b==0?'@':b<27?'A'+b-1:b>=32&&b<64?b:'.';}return s;}
+static void screen(){for(int r=0;r<25;r++){std::string s=line(r);if(s.find_first_not_of(' ')!=std::string::npos)printf("  |%s|\n",s.c_str());}}
+static bool ready(){int r=peek(0xD6);return r>0&&line(r-1).compare(0,6,"READY.")==0&&peek(0xC6)==0;}
+int main(int n,char**v){
+  setvbuf(stdout,0,_IOLBF,0);
+  std::string d=v[1],what=v[2];int frames=atoi(v[3]);
+  for(int i=0;i<32768;i++)ram[i]=(i&32)?0xFFFF:0;
+  load(d+"/std_C64.bin",0x10000);load(d+"/chargen.bin",0x14000);
+  if(what=="geo")crt_none(1);else if(what=="none")crt_none(0);
+  else{FILE*h=fopen(v[2],"rb");if(!h){printf("no file\n");return 1;}int c;while((c=fgetc(h))!=EOF)file.push_back(c);fclose(h);
+    int r=crt_load(file.size());printf("crt_load: %d (type %d), %zu writes to the core's registers\n",r,crt_type(),regs.size());if(r){crt_none(0);}}
+  auto*t=new Vc64_machine;t->reset=1;t->ntsc=0;t->iec_data_i=t->iec_clk_i=1;t->cass_sense=t->cass_read=1;t->sid_digifix=1;t->sid_filter=3;
+  t->cart_id=255;t->cart_exrom=t->cart_game=1;
+  long c=0,bad=0;int f=0,vs=0,step=0,wait=0;uint32_t pa=0;uint16_t pd=0;size_t ri=0;
+  while(f<frames){
+    t->sram_din=ram[t->sram_a];
+    t->clk_sys=1;t->eval();
+    if(!t->sram_we_n&&(t->sram_a!=pa||t->sram_dout!=pd||t->sram_drive!=0xFFFF||!t->sram_oe_n))bad++;
+    t->clk_sys=0;t->eval();
+    if(!t->sram_we_n&&getenv("DIAG")&&pa!=t->sram_a&&(t->sram_a>=0x8000||(t->sram_a>=0x6F00&&t->sram_a<0x7000)))printf("  write at word %06X (%04X) id %d\n",t->sram_a,t->sram_dout,t->cart_id);
+    if(!t->sram_we_n){uint16_t&w=ram[t->sram_a];if(!t->sram_ub_n)w=(w&0xFF)|(t->sram_dout&0xFF00);if(!t->sram_lb_n)w=(w&0xFF00)|(t->sram_dout&0xFF);if(!t->sram_oe_n)bad++;if(t->sram_drive!=0xFFFF)bad++;}
+    pa=t->sram_a;pd=t->sram_dout;
+    c++;
+    // the core's part (next/c64next_core.sv): a register write every 8 clocks, in reset
+    t->cart_loading=0;t->cart_bank_wr=0;
+    if(c>100&&c%8==0&&ri<regs.size()){Reg r=regs[ri++];
+      if(r.which==1){t->cart_id=r.v&255;t->cart_exrom=r.v>>8&1;t->cart_game=r.v>>9&1;t->cart_loading=r.v>>10&1;}
+      else{t->cart_bank_num=r.v&255;t->cart_bank_addr=r.v>>8&255;t->cart_bank_hi=r.v>>16&1;t->cart_bank_16k=r.v>>17&1;t->cart_bank_wr=1;}}
+    if(c==6000)t->reset=0;
+    if(t->vsync&&!vs){f++;
+      if(what=="geo"){ if(wait>0)wait--; else switch(step){
+        // block 3 of the GeoRAM gets 77 at its byte 0, block 4 gets 99, and block 3 is read again
+        case 0: if(f>=140&&ready()){type("POKE57342,3\r");step++;wait=8;}break;
+        case 1: if(ready()){type("POKE56832,77\r");step++;wait=8;}break;
+        case 2: if(ready()){type("POKE57342,4\r");step++;wait=8;}break;
+        case 3: if(ready()){type("POKE56832,99\r");step++;wait=8;}break;
+        case 4: if(ready()){type("POKE57342,3\r");step++;wait=8;}break;
+        case 5: if(ready()){type("?PEEK(56832)\r");step++;wait=8;}break;
+        case 6: if(ready()){type("POKE57342,4\r");step++;wait=8;}break;
+        case 7: if(ready()){type("?PEEK(56832)\r");step++;wait=8;}break;
+        case 8: if(ready()){f=frames;}break; } }
+    }
+    vs=t->vsync;
+  }
+  printf("screen memory:");for(int i=0;i<12;i++)printf(" %02X",peek(0x400+i));printf("\n");screen();
+  if(what=="geo")printf("GeoRAM in the SRAM: block 3 byte 0 = %d, block 4 byte 0 = %d\n",peek(0x200000+3*256),peek(0x200000+4*256));
+  printf("%d frames; SRAM rules broken: %ld\n",f,bad);
+}

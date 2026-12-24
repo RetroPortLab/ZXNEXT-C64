@@ -2,7 +2,20 @@
 
 A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.3 was built in Vivado 2026.2 on 24 Dec 2026: timing met (worst slack +0.197 ns), 11,237 LUTs (54 %), 24.5 block RAM tiles, 24 DSPs, DRC with no errors; corever reads 0.03.00. It is on the Next's SD card (E:\\machines\\nextc64). Not yet tried on a Next.** (0.2 stopped in Vivado at once: a `default_nettype none in sid_dac.sv.) The Next already has an official C64 core; this one is from MiSTer's (MiSTer-devel/C64_MiSTer ba3d793, 18 Dec 2026), and is installed in \machines\nextc64 so as not to touch another's folder.
 
-## 0.6 (24 Dec 2026, not yet built): the drive's light and track on the screen
+## 0.7 (24 Dec 2026, not yet built): cartridges and a GeoRAM
+- rtl/c64/cartridge.v and am29f040.sv (MiSTer's, L.C. Ashmore's and Sorgelig's) in c64_machine's cartridge port, between the C64 and its memory as on MiSTer. Its addresses are turned into the SRAM's: ROM banks at 0x100000 (1 MB), a cartridge's own RAM at 0x0F0000 (64 KB), a GeoRAM at 0x200000 (2 MB). Its own accesses (I/O 1 and 2 at clock 16 of the 32, an EasyFlash's flash at clock 4) fall on the C64's SRAM clocks, so nothing else changed there. Types: 0, 1, 3, 4, 5, 7, 8, 9, 10, 13, 15, 17, 18, 19, 20, 21, 22, 28, 32, 33, 36, 43, 54, 57, 60, 83, 85, and 99 (GeoRAM).
+- Changes to MiSTer's files: declarations before use; the block-local registers that start with a value moved to the module (Verilator refuses them, Vivado may); the address block an always @* with blocking assignments (it was "always begin"); bank_no's one blocking assignment made non-blocking.
+- fw/crt.c reads the .crt (header, CHIP packets), puts each ROM in the SRAM on an 8 KB boundary and tells the core each bank through the size and mount registers (mount written with 1: the cartridge's type and lines; 2: a CHIP packet). The firmware refuses types the core hasn't got and files over 1 MB.
+- Menu: Cartridge (the list opens in /c64/carts; left takes it out; right is its freeze button, core_cfg5[1], held 200 ms). A cartridge stays in the port over resets and the next start (it is not read again while it is in the SRAM). Starting a program or the disk from the menu takes it out. Machine page: GeoRAM 2 MB (type 99 when no cartridge is in).
+- Not done: an EasyFlash's writes are kept in the SRAM only (not written back to the .crt); no REU yet.
+Checked (simulation; the cartridges are small test ones made by sim/cart/mkcrt.py):
+- sim/cart (the C64 alone, set up by fw/crt.c itself): a plain 8 KB cartridge starts and writes its message; a 16 KB one reads both halves; a Magic Desk reads the right byte from each of 4 banks; an EasyFlash starts in Ultimax, changes banks and uses its RAM at DF00; the GeoRAM keeps different bytes in two blocks from BASIC, at the right place in the SRAM. SRAM rules broken: 0 in each.
+- sim/system: the whole core with the real firmware starts a cartridge named in the settings (its message is on the screen, the menu stays shut); the disk test of 0.5 again with the cartridge port in the path: the disk is put in, loaded and run as before. 0 SRAM rule breaks in both.
+- sim/menu: the Cartridge line, the list, taking out, an unknown type's message, starting with a cartridge in.
+- tools/elab_check.py: no errors. Yosys: cartridge.v 2,260 LUTs; in all about 14,700 to 15,300 (71 to 74 %).
+Not checked: any real cartridge; the freeze button and the freezer cartridges; an EasyFlash's flash writes; the other types; anything in Vivado or on a Next.
+
+## 0.6 (24 Dec 2026, not built on its own): the drive's light and track on the screen
 - next/c64next_core.sv: a 14 x 7 box in the bottom right corner of the C64's 320 x 200 (inside the border, so it shows with the border hidden), drawn into the C64's pixels before the scaler while the drive's light or motor is on: the light (green, red when the track under the head has been written) and the track number in 3 x 5 digits. core_cfg[31]; Machine page "Drive light" (on by default, drive_light in the settings).
 Checked: sim/system (the whole core loading from the test disk: the box sits one pixel inside the screen's corner with a green light and "17", the file's track); sim/menu (the Machine page's line); tools/elab_check.py, no errors. The red (written) light and NTSC's position were not looked at.
 
@@ -81,8 +94,8 @@ On a Next, nothing. Joysticks, mouse, turbo, the second SID's sound, the 8580, R
 - cpu_6510, fpga64_rgbcolor, spram, T65 and the SID files: written so that ghdl, Verilator, Yosys and Vivado take them; no change in what they do is intended.  (0.3) The SID's DAC weights and tables are constants (they were variables set only by an initial block, which Vivado may leave undriven); the new sid_dac was compared with the old one for every input.
 
 ## Next steps
-1. Tyke builds 0.6 (build_all_0.6.bat) and tries it on the Next (with a 1541 ROM in \c64\system for the drive).
-2. Cartridges, then tapes; the parallel cable for DolphinDOS and SpeedDOS (32 KB ROMs load already).
+1. Tyke builds 0.7 (build_all_0.7.bat) and tries it on the Next (with a 1541 ROM in \c64\system for the drive).
+2. Tapes; the REU; the parallel cable for DolphinDOS and SpeedDOS (32 KB ROMs load already).
 3. Cartridges, REU and GeoRAM; tape; fast loading; OPL2 and DigiMax; paddles; the SID filter's settings.
 4. Save states, last, if there is room.
 

@@ -1,4 +1,8 @@
 /*
+	NEXTC64 (Tyke / Retro Port Lab): declarations before their uses (and at the module's level where they
+	start with a value), the address block an always @* with blocking
+	assignments; nothing else changed.
+
 	CRT cartridge handling for C64 L.C.Ashmore 2017
 
 	Improvements by Sorgelig
@@ -63,6 +67,8 @@ reg  [7:0] IOF_bank;
 reg        IOE_wr_ena;
 reg        IOF_wr_ena;
 
+reg        force_ultimax;
+reg [24:0] addr_out;
 reg        exrom_overide;
 reg        game_overide;
 assign     {exrom, game} = force_ultimax ? 2'b10 : {exrom_overide, game_overide};
@@ -135,19 +141,20 @@ reg  ram_bank;
 reg  reu_map;
 reg  clock_port;
 reg  rom_kbb;
-reg  force_ultimax;
 reg  ezrom_en;
 
 // 0018 - EXROM line status
 // 0019 - GAME line status
 
+// (NEXTC64: these were the block's own; registers with a starting value
+// are the module's, for Vivado and Verilator)
+reg        init_n = 0;
+reg        allow_freeze = 0;
+reg        saved_d6 = 0;
+reg [15:0] count;
+reg        count_ena;
+reg [15:0] old_id;
 always @(posedge clk32) begin
-	reg        init_n = 0;
-	reg        allow_freeze = 0;
-	reg        saved_d6 = 0;
-	reg [15:0] count;
-	reg        count_ena;
-	reg [15:0] old_id;
 
 	old_freeze <= freeze_key;
 	if(freeze_req & (allow_freeze | mod_key)) nmi <= 1;
@@ -590,7 +597,7 @@ always @(posedge clk32) begin
 					game_overide  <= ~cart_boot;
 					bank_lo <= lobanks[0];
 					bank_hi <= hibanks[0];
-					bank_no = 0;
+					bank_no <= 0;
 					ezrom_en <= 1;
 				end
 
@@ -824,9 +831,7 @@ begin
 end
 endfunction
 
-reg [24:0] addr_out;
-
-always begin
+always @* begin
 	IOE_rd = 0;
 	IOF_rd = 0;
 	IO_data = 8'hFF;
@@ -856,7 +861,7 @@ always begin
 					addr_out[24:13] = get_bank(2, 0);
 				end
 			99: if(IOE) begin
-					addr_out[24:8] <= {3'b011, geo_bank};
+					addr_out[24:8] = {3'b011, geo_bank};
 				end
 		default:;
 		endcase

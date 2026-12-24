@@ -11,6 +11,7 @@ c64_machine c64(.clk_sys(clk_sys), .reset(reset), .ntsc(ntsc), .pause(1'b0), .vi
 	.iec_data_o(c_data), .iec_clk_o(c_clk), .iec_atn_o(c_atn), .iec_data_i(d_data), .iec_clk_i(d_clk),
 	.cass_motor(), .cass_write(), .cass_sense(1'b1), .cass_read(1'b1),
 	.host_req(1'b0), .host_we(1'b0), .host_a(21'd0), .host_d(16'd0), .host_be(2'b11), .host_q(), .host_ack(),
+	.cart_id(8'd255), .cart_exrom(1'b1), .cart_game(1'b1), .cart_loading(1'b0), .cart_bank_wr(1'b0), .cart_bank_num(8'd0), .cart_bank_addr(8'd0), .cart_bank_hi(1'b0), .cart_bank_16k(1'b0), .cart_button(1'b0),
 	.drv_req(drv_req), .drv_we(drv_we), .drv_a(drv_a), .drv_d(drv_d), .drv_q(drv_q), .drv_ack(drv_ack),
 	.sram_a(sram_a), .sram_dout(sram_dout), .sram_drive(sram_drive), .sram_din(sram_din), .sram_oe_n(sram_oe_n), .sram_we_n(sram_we_n), .sram_ub_n(sram_ub_n), .sram_lb_n(sram_lb_n));
 c1541_next drive(.clk(clk_sys), .reset(drive_reset), .ntsc(ntsc), .pause(1'b0), .mounted(mounted), .present(present), .readonly(readonly),

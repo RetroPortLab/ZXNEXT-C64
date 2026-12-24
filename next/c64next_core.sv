@@ -220,9 +220,13 @@ next_keyb keyb (.clk(clk_sys), .row_n(keyb_row_n), .col_n(keyb_col_n), .matrix(k
 
 reg  [31:0] cfg = 0, cfg2 = 0, cfg3 = 0, cfg4 = 0, cfg6 = 0, cfg8 = 0;
 reg         k_restore = 0;
+reg         k_cart = 0;
+reg  [7:0] cart_id = 8'd255;
+reg        cart_exrom = 1, cart_game = 1, cart_loading = 0, cart_bank_wr = 0;
+reg [17:0] cart_bank = 0;
 always @(posedge clk_sys) begin
 	cfg <= core_cfg; cfg2 <= core_cfg2; cfg3 <= core_cfg3; cfg4 <= core_cfg4; cfg6 <= core_cfg6;
-	cfg8 <= core_cfg8; k_restore <= core_cfg5[0];
+	cfg8 <= core_cfg8; k_restore <= core_cfg5[0]; k_cart <= core_cfg5[1];
 end
 
 wire md_en = cfg[19];
@@ -359,6 +363,9 @@ c64_machine c64
 	// (nothing on the serial bus or the cassette port yet)
 	.iec_data_o(c_data), .iec_clk_o(c_clk), .iec_atn_o(c_atn), .iec_data_i(d_data), .iec_clk_i(d_clk),
 	.drv_req(drv_req), .drv_we(drv_we), .drv_a(drv_a), .drv_d(drv_d), .drv_q(drv_q), .drv_ack(drv_ack),
+	.cart_id(cart_id), .cart_exrom(cart_exrom), .cart_game(cart_game), .cart_loading(cart_loading),
+	.cart_bank_wr(cart_bank_wr), .cart_bank_num(cart_bank[7:0]), .cart_bank_addr(cart_bank[15:8]), .cart_bank_hi(cart_bank[16]), .cart_bank_16k(cart_bank[17]),
+	.cart_button(k_cart),
 	.cass_motor(), .cass_write(), .cass_sense(1'b1), .cass_read(1'b1),
 	.host_req(h_req), .host_we(~dl_rd), .host_a(dl_addr), .host_d(dl_data), .host_be(2'b11), .host_q(h_q), .host_ack(h_ack),
 	.sram_a(sram_a), .sram_dout(sram_dout), .sram_drive(sram_dout_en), .sram_din(sram_din),
@@ -485,6 +492,22 @@ end
 assign core_status  = {16'd0, paused, 15'd0};
 assign core_status2 = {21'd0, locked_sys, vid_lines};
 assign core_status3 = {10'd0, d_modified, 1'b0, d_saved, d_saved_track, d_motor, d_led, d_track};
+
+// ------------------------------------------------------------ the cartridge
+// The control CPU has put the .crt file's ROMs in the SRAM (0x100000 on) and
+// says what it read, with the size register (0x27) and then the mount
+// register (0x26) written with:
+//   1: the cartridge: [7:0] its type (255 none, 99 GeoRAM), [8] EXROM,
+//      [9] GAME, [10] a new one is about to be described (banks forgotten)
+//   2: a CHIP packet: [7:0] bank, [15:8] where it is in 8 KB from 0x100000,
+//      [16] at A000 or E000, [17] 16 KB
+// core_cfg5[1] is the cartridge's freeze button.
+always @(posedge clk_sys) begin
+	cart_bank_wr <= img_mounted[2];
+	if (img_mounted[2]) cart_bank <= img_size[17:0];
+	if (img_mounted[1]) begin cart_id <= img_size[7:0]; cart_exrom <= img_size[8]; cart_game <= img_size[9]; end
+	cart_loading <= img_mounted[1] ? img_size[10] : 1'b0;
+end
 
 // ------------------------------------------------------------ the 1541
 // core_cfg[30]: the drive is there (its ROM is in the SRAM).  A disk is put
