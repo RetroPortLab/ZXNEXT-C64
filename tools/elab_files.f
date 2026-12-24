@@ -20,6 +20,10 @@ next/video_c64.v
 rtl/c64/c1351.v
 rtl/c64/mos6526.v
 rtl/c64_machine.sv
+rtl/c1541/lfsr.v
+rtl/c1541/c1541_direct_gcr.sv
+rtl/c1541/c1541_logic.sv
+rtl/c1541/c1541_next.sv
 rtl/sid/sid_dac.sv
 rtl/sid/sid_envelope.sv
 rtl/sid/sid_filter.sv

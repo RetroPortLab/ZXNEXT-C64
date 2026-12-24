@@ -66,6 +66,7 @@
 #define CC_JOYOFF     (1u << 27)
 #define CC_BORDER     (1u << 28)
 #define CC_PAUSE      (1u << 29)
+#define CC_DRIVE      (1u << 30)        // the 1541 is there (its ROM is in the SRAM)
 #define CORE_CFG3   REG(0x2E)   // the C64 keyboard's PA lines 0-3 (fw/c64keys.c)
 #define CORE_CFG4   REG(0x2F)   // PA lines 4-7
 #define CORE_CFG5   REG(0x30)   // [0] RESTORE
@@ -74,6 +75,11 @@
 #define SRAM_BASIC  (0x010000u >> 1)
 #define SRAM_KERNAL (0x012000u >> 1)
 #define SRAM_CHAR   (0x014000u >> 1)
+#define SRAM_DRIVE  (0x018000u >> 1)    // the 1541's ROM as its 6502 sees 8000-FFFF
+// the 1541 (next/c64next_core.sv)
+#define IMG_MOUNT   REG(0x26)   // write: the disk has changed ([8] it can't be written); IMG_SIZE first
+#define IMG_SIZE    REG(0x27)   // the disk's size (0: none in the drive)
+#define CORE_STAT3  REG(0x28)   // [6:0] the head's half track, [7] light, [8] motor, [15:9] the half track to put back, [19:16] how many asked for, [21] written
 static inline uint32_t millis(void) { return MS_TIMER; }
 void delay_ms(uint32_t ms);
 

@@ -27,6 +27,7 @@
 //   [27]    the pads held off (the menu is open)
 //   [28]    the border shown
 //   [29]    paused (the menu is open, with "pause with the menu" on)
+//   [30]    the 1541 is there: its ROM is in the SRAM (else it is held in reset)
 // core_cfg2 (0x2D): a job for each pad button, 4 bits each: B, C, Z, Y, X,
 //   A, Start, Mode (bits 3:0 = B): 0 none, 1 fire, 2 up (jump), 3 pause,
 //   4 SPACE, 5 reset, 6 the second fire button (C64GS: pot X)
@@ -38,6 +39,7 @@
 //
 // core_status (0x1D): [15] paused
 // core_status2 (0x1E): [9:0] the C64's lines a frame, [10] clk_sys is locked
+// core_status3 (0x28): the 1541 (see below)
 //
 // The SRAM's map is at the top of rtl/c64_machine.sv.
 //
@@ -124,6 +126,15 @@ wire [15:0] dl_data;
 reg  [15:0] dl_q = 0;
 wire [10:0] ps2_key;
 wire [31:0] core_status, core_status2;
+wire  [3:0] img_mounted;
+wire [31:0] img_size;
+wire        img_readonly;
+wire        c_data, c_clk, c_atn, d_data, d_clk, d_led, d_motor, d_modified;
+wire        drv_req, drv_we, drv_ack;
+wire [19:0] drv_a;
+wire  [7:0] drv_d, drv_q;
+wire  [6:0] d_track, d_saved_track;
+wire  [3:0] d_saved;
 
 reg [2:0] btn_s1 = 0, btn_s2 = 0;
 always @(posedge clk_sys) begin btn_s1 <= ~buttons_n; btn_s2 <= btn_s1; end
@@ -198,9 +209,9 @@ host_soc #(
 	.buff_dout    (),
 	.buff_wr      (),
 	.buff_din     (32'd0),
-	.img_mounted  (),
-	.img_size     (),
-	.img_readonly ()
+	.img_mounted  (img_mounted),
+	.img_size     (img_size),
+	.img_readonly (img_readonly)
 );
 
 
@@ -345,7 +356,8 @@ c64_machine c64
 	.pot1(ms1 ? m_x : {8{cp1[5]}}), .pot2(ms1 ? m_y : {8{cp1[6]}}), .pot3(ms2 ? m_x : {8{cp2[5]}}), .pot4(ms2 ? m_y : {8{cp2[6]}}),
 	.hsync(hsync), .vsync(vsync), .r(c_r), .g(c_g), .b(c_b), .audio_l(sid_l), .audio_r(sid_r),
 	// (nothing on the serial bus or the cassette port yet)
-	.iec_data_o(), .iec_clk_o(), .iec_atn_o(), .iec_data_i(1'b1), .iec_clk_i(1'b1),
+	.iec_data_o(c_data), .iec_clk_o(c_clk), .iec_atn_o(c_atn), .iec_data_i(d_data), .iec_clk_i(d_clk),
+	.drv_req(drv_req), .drv_we(drv_we), .drv_a(drv_a), .drv_d(drv_d), .drv_q(drv_q), .drv_ack(drv_ack),
 	.cass_motor(), .cass_write(), .cass_sense(1'b1), .cass_read(1'b1),
 	.host_req(h_req), .host_we(~dl_rd), .host_a(dl_addr), .host_d(dl_data), .host_be(2'b11), .host_q(h_q), .host_ack(h_ack),
 	.sram_a(sram_a), .sram_dout(sram_dout), .sram_drive(sram_dout_en), .sram_din(sram_din),
@@ -433,7 +445,29 @@ end
 
 assign core_status  = {16'd0, paused, 15'd0};
 assign core_status2 = {21'd0, locked_sys, vid_lines};
-assign core_status3 = 32'd0;
+assign core_status3 = {10'd0, d_modified, 1'b0, d_saved, d_saved_track, d_motor, d_led, d_track};
+
+// ------------------------------------------------------------ the 1541
+// core_cfg[30]: the drive is there (its ROM is in the SRAM).  A disk is put
+// in by writing its size (0: none) and then the mount register.
+// core_status3: [6:0] the head's half track, [7] the drive's light, [8] its
+// motor, [15:9] the half track to put back in the file, [19:16] how many
+// have been asked for (it goes round), [21] the track under the head has
+// been written and not yet asked for
+reg drive_reset = 1, d_mount = 0, d_present = 0, d_ro = 0;
+always @(posedge clk_sys) begin
+	drive_reset <= core_reset | ~core_cfg[30];
+	d_mount     <= img_mounted[0];
+	if (img_mounted[0]) begin d_present <= |img_size; d_ro <= img_readonly; end
+end
+c1541_next drive
+(
+	.clk(clk_sys), .reset(drive_reset), .ntsc(cfg[1]), .pause(paused),
+	.mounted(d_mount), .present(d_present), .readonly(d_ro),
+	.iec_atn_i(c_atn), .iec_data_i(c_data), .iec_clk_i(c_clk), .iec_data_o(d_data), .iec_clk_o(d_clk),
+	.led(d_led), .motor(d_motor), .track(d_track), .modified(d_modified), .saved(d_saved), .saved_track(d_saved_track),
+	.mem_req(drv_req), .mem_we(drv_we), .mem_a(drv_a), .mem_d(drv_d), .mem_q(drv_q), .mem_ack(drv_ack)
+);
 
 endmodule
 

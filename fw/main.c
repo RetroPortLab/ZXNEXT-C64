@@ -10,6 +10,7 @@
 #include "icons.h"
 #include "input.h"
 #include "c64keys.h"
+#include "d64.h"
 #include "fatfs/ff.h"
 #include "version.h"     // CORE_VERSION, made from ../VERSION by the Makefile or tools/build_fw.ps1
 
@@ -27,6 +28,8 @@ static int home_card;            // the card with /c64: the default drive
 
 // ------------------------------------------------------------ settings
 static char prog[PATH_LEN];      // the program last loaded (a .prg)
+static char disk[PATH_LEN];      // the disk in the drive (a .d64 or .g64)
+static uint8_t last_disk;        // the last thing started was the disk, not a program
 static char sysname[40];         // a folder of other ROMs in /c64/system (empty: the ones in /c64/system itself)
 static uint8_t ntsc;             // 0 PAL, 1 NTSC
 static uint8_t vic;              // 0 656x, 1 856x, 2 early 856x
@@ -90,11 +93,12 @@ static const struct { const char *key; uint8_t *v; uint8_t max; } cfg_num[] = {
 	{ "job_x", &job[4], JOBS - 1 }, { "job_a", &job[5], JOBS - 1 }, { "job_start", &job[6], JOBS - 1 }, { "job_mode", &job[7], JOBS - 1 },
 	{ "aspect43", &aspect43, 1 }, { "scanlines", &scanlines, 3 }, { "crt_mask", &crt_mask, 2 }, { "composite_blend", &cblend, 1 },
 	{ "lowpass", &lowpass, 2 }, { "hdmi_audio", &hdmi_audio, 1 }, { "autoload", &autoload, 1 },
+	{ "last_was_disk", &last_disk, 1 },
 	{ "keys_by_character", &kb_chars, 1 }, { "pc_keyboard_us", &kb_pc_us, 1 },
 };
 #define CFG_NUMS (sizeof(cfg_num) / sizeof(cfg_num[0]))
 static const struct { const char *key; char *v; uint16_t len; } cfg_str[] = {
-	{ "roms", sysname, sizeof(sysname) }, { "program", prog, PATH_LEN },
+	{ "roms", sysname, sizeof(sysname) }, { "program", prog, PATH_LEN }, { "disk", disk, PATH_LEN },
 };
 #define CFG_STRS (sizeof(cfg_str) / sizeof(cfg_str[0]))
 
@@ -192,6 +196,9 @@ static void set_video(void)
 }
 
 static int joyoff_set;           // the pads kept from the C64, as core_write last wrote it
+enum { HAVE_BASIC = 1, HAVE_KERNAL = 2, HAVE_CHAR = 4, HAVE_DRIVE = 8 };
+static uint8_t roms;             // what is in the SRAM
+
 static void core_write(void)
 {
 	uint32_t c = cfg_shadow & CC_RUN;
@@ -206,6 +213,7 @@ static void core_write(void)
 	if (joyswap)     c |= CC_JOYSWAP;
 	if (p1port1)     c |= CC_P1PORT1;
 	if (border)      c |= CC_BORDER;
+	if (roms & HAVE_DRIVE) c |= CC_DRIVE;
 	if (pause_menu && osd_visible() && running) c |= CC_PAUSE;
 	joyoff_set = osd_visible() || input_pads_held();
 	if (joyoff_set) c |= CC_JOYOFF;
@@ -255,8 +263,8 @@ static void core_stop(void)
 // the reset one in E000-FFFF), 4 KB the character ROM (an @ first: 3C 66).
 // A folder in there is another set (JiffyDOS, a C64GS, a Japanese C64): what
 // it hasn't got is taken from /c64/system.
-enum { HAVE_BASIC = 1, HAVE_KERNAL = 2, HAVE_CHAR = 4 };
-static uint8_t roms;
+// The 1541's ROM is in there too: a 16 KB file that isn't BASIC and a KERNAL
+// (C000-FFFF: the standard one, JiffyDOS's), or a 32 KB one (8000-FFFF).
 static uint8_t sys_loaded;       // the ROMs in the SRAM are sysname's
 
 static void rom_put(uint32_t waddr, const uint8_t *b, unsigned n)
@@ -266,7 +274,7 @@ static void rom_put(uint32_t waddr, const uint8_t *b, unsigned n)
 	sram_wait();
 }
 
-// 8 KB of a file from off to the SRAM
+// size bytes of a file from off to the SRAM
 static int rom_copy(FIL *f, uint32_t off, uint32_t waddr, uint32_t size)
 {
 	UINT n;
@@ -295,12 +303,18 @@ static __attribute__((noinline)) void rom_dir(const char *dir)
 	while (f_readdir(&d, &fi) == FR_OK && fi.fname[0]) {
 		if (fi.fattrib & (AM_DIR | AM_HID | AM_SYS)) continue;
 		uint32_t sz = (uint32_t)fi.fsize;
-		if ((sz != 0x1000 && sz != 0x2000 && sz != 0x4000) || strlen(fi.fname) > 120) continue;
+		if ((sz != 0x1000 && sz != 0x2000 && sz != 0x4000 && sz != 0x8000) || strlen(fi.fname) > 120) continue;
 		snprintf_(path, sizeof(path), "%s/%s", dir, fi.fname);
 		if (f_open(&f, path, FA_READ) != FR_OK) continue;
 		if (sz == 0x1000) {
 			uint8_t b[2];
 			if (f_read(&f, b, 2, &n) == FR_OK && n == 2 && b[0] == 0x3C && b[1] == 0x66 && rom_copy(&f, 0, SRAM_CHAR, 0x1000)) roms |= HAVE_CHAR;
+		}
+		else if (sz >= 0x4000 && rom_kind(&f, 0) != HAVE_BASIC && rom_kind(&f, 0x2000) != HAVE_BASIC) {
+			// the drive's: its reset vector is in its own ROM (a 16 KB one is put there twice)
+			uint8_t b[2];
+			if (f_lseek(&f, sz - 4) == FR_OK && f_read(&f, b, 2, &n) == FR_OK && n == 2 && b[1] >= (sz == 0x8000 ? 0x80 : 0xC0) && b[1] != 0xFF
+			    && rom_copy(&f, 0, SRAM_DRIVE + (sz == 0x8000 ? 0 : 0x2000), sz) && (sz == 0x8000 || rom_copy(&f, 0, SRAM_DRIVE, sz))) roms |= HAVE_DRIVE;
 		}
 		else for (uint32_t off = 0; off < sz; off += 0x2000) {
 			int k = rom_kind(&f, off);
@@ -317,10 +331,10 @@ static int sys_load(void)
 	roms = 0;
 	rom_dir(SYS_DIR);
 	if (sysname[0]) { snprintf_(dir, sizeof(dir), SYS_DIR "/%s", sysname); rom_dir(dir); }
-	snprintf_(sys_info, sizeof(sys_info), "ROMs: %s", sysname[0] ? sysname : "standard");
-	if (roms == 7) return 1;
+	snprintf_(sys_info, sizeof(sys_info), "ROMs: %s%s", sysname[0] ? sysname : "standard", roms & HAVE_DRIVE ? ", 1541" : "");
+	if ((roms & 7) == 7) return 1;
 	sys_info[0] = 0;
-	strlcpy_(status_msg, !roms ? "No ROMs in /c64/system" : !(roms & HAVE_KERNAL) ? "No KERNAL in /c64/system" :
+	strlcpy_(status_msg, !(roms & 7) ? "No ROMs in /c64/system" : !(roms & HAVE_KERNAL) ? "No KERNAL in /c64/system" :
 	         !(roms & HAVE_BASIC) ? "No BASIC in /c64/system" : "No character ROM (chargen)", sizeof(status_msg));
 	return 0;
 }
@@ -379,6 +393,67 @@ static int c64_start(void)
 
 static void console_reset(void) { c64_start(); }
 
+// ------------------------------------------------------------ the 1541's disk
+// The whole disk is put in the SRAM as the drive reads it (fw/d64.c) and the
+// file stays open: when the drive says a track has been written, that track
+// goes back into the file.
+static FIL dfile;
+static uint8_t disk_in, disk_ro; // a disk is in the drive; it can't be written
+static uint8_t disk_seen;        // the drive's count of tracks to put back, as last looked at
+
+int disk_file_read(uint32_t off, uint8_t *b, unsigned n) { UINT k; return f_lseek(&dfile, off) == FR_OK && f_read(&dfile, b, n, &k) == FR_OK && k == n; }
+int disk_file_write(uint32_t off, const uint8_t *b, unsigned n) { UINT k; return f_lseek(&dfile, off) == FR_OK && f_write(&dfile, b, n, &k) == FR_OK && k == n; }
+void disk_mem_at(uint32_t waddr) { sram_wait(); DL_ADDR = waddr; }
+void disk_mem_put(uint16_t w) { DL_DATA = w; }
+uint16_t disk_mem_get(uint32_t waddr) { return sram_get(waddr); }
+
+// the tracks the drive has written since the last look, back into the file
+static void disk_poll(void)
+{
+	if (!disk_in) return;
+	uint32_t st = CORE_STAT3;
+	uint8_t n = (st >> 16) & 15, k = (n - disk_seen) & 15;
+	if (!k) return;
+	disk_seen = n;
+	if (disk_ro) return;
+	if (k == 1) disk_save_track((st >> 9) & 0x7F); else disk_save_all();
+	f_sync(&dfile);
+}
+
+// the disk out of the drive (what was written and not yet asked for goes back first)
+static void disk_out(void)
+{
+	if (disk_in) {
+		disk_poll();
+		if (!disk_ro && (CORE_STAT3 & (1u << 21))) disk_save_track(CORE_STAT3 & 0x7F);
+		f_close(&dfile);
+	}
+	disk_in = 0;
+	sram_wait();
+	IMG_SIZE = 0; IMG_MOUNT = 0;
+}
+
+// disk[] into the drive.  0: it can't be (status_msg says why).
+static __attribute__((noinline)) int disk_insert(void)
+{
+	FILINFO fi;
+	disk_out();
+	if (!disk[0]) return 0;
+	if (!(roms & HAVE_DRIVE)) { strlcpy_(status_msg, "No 1541 ROM in /c64/system", sizeof(status_msg)); return 0; }
+	if (f_stat(disk, &fi) != FR_OK) { strlcpy_(status_msg, "Can't open the disk", sizeof(status_msg)); return 0; }
+	disk_ro = (fi.fattrib & AM_RDO) != 0;
+	if (disk_ro || f_open(&dfile, disk, FA_READ | FA_WRITE) != FR_OK) {
+		disk_ro = 1;
+		if (f_open(&dfile, disk, FA_READ) != FR_OK) { strlcpy_(status_msg, "Can't open the disk", sizeof(status_msg)); return 0; }
+	}
+	if (!disk_load((uint32_t)fi.fsize)) { f_close(&dfile); strlcpy_(status_msg, "Not a D64 or G64 disk", sizeof(status_msg)); return 0; }
+	sram_wait();
+	disk_seen = (CORE_STAT3 >> 16) & 15;
+	IMG_SIZE = (uint32_t)fi.fsize; IMG_MOUNT = disk_ro ? 0x100 : 0;
+	disk_in = 1;
+	return 1;
+}
+
 // A .prg: its first two bytes are where it goes.  The C64 is started, and
 // when BASIC says READY. the program is put in its memory, BASIC's pointers
 // set after it as LOAD does, and RUN typed for it.
@@ -391,19 +466,41 @@ static int prog_start(void)
 	if (fi.fsize < 3 || fi.fsize > 0x10002) { strlcpy_(status_msg, "Not a C64 program", sizeof(status_msg)); return 0; }
 	if (!c64_start()) return 0;
 	pend = 1; pend_t = millis();
+	last_disk = 0;
 	return 1;
 }
 
-// READY. on the screen (its screen codes, anywhere in the first 12 lines)
+// The disk's first program: the C64 is started, LOAD"*",8,1 typed for it
+// when BASIC says READY., and RUN when that has loaded.
+static int disk_run(void)
+{
+	if (!disk_in) return 0;
+	if (!c64_start()) return 0;
+	pend = 3; pend_t = millis();
+	last_disk = 1;
+	return 1;
+}
+
+// a line of the screen begins with these screen codes
+static const uint8_t sc_ready[6] = { 0x12, 0x05, 0x01, 0x04, 0x19, 0x2E };
+static const uint8_t sc_loading[7] = { 0x0C, 0x0F, 0x01, 0x04, 0x09, 0x0E, 0x07 };
+static int line_is(int row, const uint8_t *t, int len)
+{
+	int n;
+	for (n = 0; n < len && c64_peek(0x400 + row * 40 + n) == t[n]; n++) ;
+	return n == len;
+}
+// READY. on the screen (anywhere in the first 12 lines)
 static int ready_seen(void)
 {
-	static const uint8_t rd[6] = { 0x12, 0x05, 0x01, 0x04, 0x19, 0x2E };
-	int n = 0;
-	for (uint16_t a = 0x400; a < 0x400 + 480; a += 40) {
-		for (n = 0; n < 6 && c64_peek(a + n) == rd[n]; n++) ;
-		if (n == 6) return 1;
-	}
+	for (int r = 0; r < 12; r++) if (line_is(r, sc_ready, 6)) return 1;
 	return 0;
+}
+// typed for the C64: into its keyboard buffer (10 characters at most)
+static void c64_type(const char *t, int n)
+{
+	for (int i = 0; i < n; i++) c64_poke(0x277 + i, t[i]);
+	c64_poke(0xC6, n);
 }
 
 static __attribute__((noinline)) void prog_put(void)
@@ -427,11 +524,7 @@ static __attribute__((noinline)) void prog_put(void)
 		// BASIC's variables, arrays and strings start after it, and LOAD's end address
 		for (uint16_t p = 0x2D; p <= 0x31; p += 2) { c64_poke(p, (uint8_t)a); c64_poke(p + 1, a >> 8); }
 		c64_poke(0xAE, (uint8_t)a); c64_poke(0xAF, a >> 8);
-		if (autorun) {
-			static const char run[4] = { 'R', 'U', 'N', 13 };
-			for (int i = 0; i < 4; i++) c64_poke(0x277 + i, run[i]);
-			c64_poke(0xC6, 4);
-		}
+		if (autorun) c64_type("RUN\r", 4);
 	}
 	else { snprintf_(status_msg, sizeof(status_msg), "Loaded: start it with SYS %u", (unsigned)at); }
 }
@@ -441,6 +534,24 @@ static void prog_poll(void)
 	static uint32_t t;
 	if (!pend || files_shown() || (int32_t)(millis() - t) < 0) return;
 	t = millis() + 50;
+	if (pend == 3) {
+		// (the drive takes a second to be ready after a reset; LO"*",8,1 with a shifted O is LOAD)
+		if (millis() - pend_t > 1500 && (ready_seen() || millis() - pend_t > 6000)) {
+			c64_type("L\xCF\"*\",8,1\r", 10);
+			pend = autorun ? 4 : 0; pend_t = millis();
+		}
+		return;
+	}
+	if (pend == 4) {
+		// LOADING, and after it READY. on the line above the cursor: RUN.  (A
+		// program that starts by itself never gets there.)
+		if (millis() - pend_t > 300000) { pend = 0; return; }
+		int r = c64_peek(0xD6), seen = 0;
+		if (r < 2 || r > 24 || c64_peek(0xC6) || !line_is(r - 1, sc_ready, 6)) return;
+		for (int i = 0; i < r - 1; i++) seen |= line_is(i, sc_loading, 7);
+		if (seen) { c64_type("RUN\r", 4); pend = 0; }
+		return;
+	}
 	if (pend == 1) {
 		// (a KERNAL that says something else is given 6 seconds)
 		if (millis() - pend_t > 300 && (ready_seen() || millis() - pend_t > 6000)) { pend = 2; t = millis() + 100; }
@@ -506,7 +617,8 @@ static const char *drive_name(const char *n)
 	return b;
 }
 
-static int ext_ok(const char *name) { return ext_is(name, ".prg"); }
+static uint8_t list_disks;       // the file list is for the Disk line (else Program)
+static int ext_ok(const char *name) { return list_disks ? ext_is(name, ".d64") || ext_is(name, ".g64") : ext_is(name, ".prg"); }
 
 static void win_load(const char *key, int mode)
 {
@@ -553,7 +665,7 @@ static uint8_t klearn;           // a job waits for its key
 static int kjobs(void) { return kwho == 2 ? 2 : 6; }
 static int kidx(int a) { return kwho == 2 ? KM_CON + 1 + a : kwho * 6 + a; }
 
-enum { MI_PROG, MI_RESET, MI_MACH, MI_CTRL, MI_KEYS, MI_VIDEO, MI_SOUND, MI_EXIT, MAIN_ITEMS };
+enum { MI_PROG, MI_DISK, MI_DISKRUN, MI_RESET, MI_MACH, MI_CTRL, MI_KEYS, MI_VIDEO, MI_SOUND, MI_EXIT, MAIN_ITEMS };
 enum { HI_SYS, HI_TV, HI_VIC, HI_CIA, HI_TURBO, HI_TSPEED, HI_MOUSE, HI_RUN, HI_PAUSE, HI_AUTO, HI_BACK, MACH_ITEMS };
 enum { CI_MDPAD, CI_SWAP, CI_PORT, CI_JOB0, CI_DEFAULT = CI_JOB0 + 6, CI_BACK, CTRL_ITEMS };
 enum { VI_HDMI, VI_SHAPE, VI_BORDER, VI_PALETTE, VI_SCAN, VI_MASK, VI_CBLEND, VI_VGA, VI_HX, VI_HY, VI_RX, VI_RY, VI_BACK, VIDEO_ITEMS };
@@ -622,6 +734,10 @@ static void draw_menu(void)
 		const char *g = prog[0] ? basename_(prog) : "none";
 		draw_title(0);
 		osd_item(1 + MI_PROG,  IC_FILE, "Program", menu_sel == MI_PROG ? scrolled(g, 18) : g, menu_sel == MI_PROG, 0);
+		const char *dk = !(roms & HAVE_DRIVE) && running ? "no 1541 ROM" : disk_in ? basename_(disk) : "none";
+		osd_item(1 + MI_DISK,  IC_FLOPPY, "Disk", menu_sel == MI_DISK ? scrolled(dk, 18) : dk, menu_sel == MI_DISK, 0);
+		osd_item(1 + MI_DISKRUN, IC_FLOPPY, "Load and run the disk", 0, menu_sel == MI_DISKRUN, 0);
+		if (!disk_in && menu_sel != MI_DISKRUN) osd_style(1 + MI_DISKRUN, ST_DIM);
 		osd_item(1 + MI_RESET, IC_RESET, "Reset the C64", 0, menu_sel == MI_RESET, 0);
 		osd_item(1 + MI_MACH,  IC_CHIPSET, "Machine", 0, menu_sel == MI_MACH, 0);
 		osd_item(1 + MI_CTRL,  IC_JOYSTICK, "Controls", 0, menu_sel == MI_CTRL, 0);
@@ -630,10 +746,12 @@ static void draw_menu(void)
 		osd_item(1 + MI_SOUND, IC_AUDIO, "Sound", 0, menu_sel == MI_SOUND, 0);
 		osd_item(1 + MI_EXIT,  IC_EXIT, "Exit menu", 0, menu_sel == MI_EXIT, 0);
 		if (sys_info[0]) { snprintf_(v, sizeof(v), " %s, %s", ntsc ? "NTSC" : "PAL", sys_info); osd_print(14, v, 0); osd_style(14, ST_DIM); }
-		osd_rule(1 + MI_PROG); osd_rule(1 + MI_RESET); osd_rule(1 + MI_SOUND);
+		osd_rule(1 + MI_DISKRUN); osd_rule(1 + MI_RESET); osd_rule(1 + MI_SOUND);
 		if (!sd_mounted) draw_footer("No SD card (FAT32 or exFAT)", 1);
 		else if (status_msg[0]) draw_footer(status_msg, 1);
 		else if (menu_sel == MI_PROG) draw_footer("Enter choose  \x1f again  \x1e none", 0);
+		else if (menu_sel == MI_DISK) draw_footer(disk_in ? disk_ro ? "Enter choose  \x1e take out (read only)" : "Enter choose  \x1e take it out" : "Enter choose a disk", 0);
+		else if (menu_sel == MI_DISKRUN) draw_footer("Enter: LOAD\"*\",8,1 and RUN", 0);
 		else draw_footer("Enter select   Esc close", 0);
 	}
 	else if (menu_mode == M_MACH) {
@@ -755,7 +873,7 @@ static void draw_menu(void)
 		draw_footer(menu_sel == SI_BACK ? "Enter select   Esc back" : "\x1e \x1f change   Esc back", 0);
 	}
 	else {
-		draw_title("Choose a program");
+		draw_title(list_disks ? "Choose a disk" : "Choose a program");
 		for (int i = 0; i < 13; i++) {
 			int n = menu_top + i;
 			if (i >= wn) break;
@@ -769,8 +887,8 @@ static void draw_menu(void)
 		osd_print(1, v, 0);
 		osd_style(1, ST_DIM);
 		osd_rule(1);
-		if (!file_count) osd_item(3, 0, "No .prg files here", 0, 0, 0);
-		draw_footer(".prg programs", 0);
+		if (!file_count) osd_item(3, 0, list_disks ? "No .d64 or .g64 disks here" : "No .prg files here", 0, 0, 0);
+		draw_footer(list_disks ? ".d64 and .g64 disks" : ".prg programs", 0);
 	}
 	osd_update();
 }
@@ -795,17 +913,21 @@ static void menu_close(void)
 	core_write();
 }
 
-static void open_files(void)
+static void open_files(int disks)
 {
+	const char *was = disks ? disk : prog;
 	menu_mode = M_FILES;
-	// (0.4) where the last program came from, else where the list was left
-	// (/c64/programs to start with); /c64 if that folder has gone
-	if (prog[0]) {
-		strlcpy_(cur_dir, prog, sizeof(cur_dir));
+	// (0.4) where the last program (0.5: or disk) came from, else where this
+	// list was left (/c64/programs, /c64/disks to start with); /c64 if that
+	// folder has gone
+	if (was[0]) {
+		strlcpy_(cur_dir, was, sizeof(cur_dir));
 		char *s = strrchr(cur_dir, '/'); if (s) *s = 0; else cur_dir[0] = 0;
 	}
+	else if (disks != list_disks) strcpy(cur_dir, disks ? "/c64/disks" : "/c64/programs");
+	list_disks = disks;
 	DIR d; if (f_opendir(&d, cur_dir[0] ? cur_dir : "/") != FR_OK) strcpy(cur_dir, "/c64"); else f_closedir(&d);
-	win_start(prog[0] ? basename_(prog) : 0);
+	win_start(was[0] ? basename_(was) : 0);
 }
 
 static int step3(int v, int k) { return (v + (k == MK_LEFT ? 2 : 1)) % 3; }
@@ -829,9 +951,17 @@ static __attribute__((noinline)) void menu_key(int k)
 			status_msg[0] = 0;
 			switch (menu_sel) {
 			case MI_PROG:
-				if (k == MK_ENTER || (k == MK_RIGHT && !prog[0])) open_files();
+				if (k == MK_ENTER || (k == MK_RIGHT && !prog[0])) open_files(0);
 				else if (k == MK_RIGHT) { if (prog_start()) { menu_close(); return; } }
 				else { prog[0] = 0; pend = 0; cfg_save(); }
+				break;
+			case MI_DISK:
+				if (k == MK_LEFT) { disk_out(); disk[0] = 0; cfg_save(); }
+				else if (!(roms & HAVE_DRIVE) && running) strlcpy_(status_msg, "No 1541 ROM in /c64/system", sizeof(status_msg));
+				else open_files(1);
+				break;
+			case MI_DISKRUN:
+				if (k == MK_ENTER && disk_in) { draw_footer("Starting the C64...", 0); osd_update(); if (disk_run()) { cfg_save(); menu_close(); return; } }
 				break;
 			case MI_RESET:  if (k == MK_ENTER) { console_reset(); if (running) { menu_close(); return; } } break;
 			case MI_MACH:   if (k != MK_LEFT) { menu_mode = M_MACH; menu_sel = 0; mach_dirty = 0; } break;
@@ -988,7 +1118,7 @@ static __attribute__((noinline)) void menu_key(int k)
 			if (menu_top + wn < file_count) { menu_top += wn; win_load(SLOTP(wn - 1), 0); menu_sel = menu_top; }
 			else if (file_count) menu_sel = file_count - 1;
 			break;
-		case MK_ESC: case MK_BACK: menu_mode = M_MAIN; menu_sel = MI_PROG; break;
+		case MK_ESC: case MK_BACK: menu_mode = M_MAIN; menu_sel = list_disks ? MI_DISK : MI_PROG; break;
 		case MK_ENTER:
 			if (!file_count) break;
 			if (ISDIR(menu_sel)) {
@@ -1000,6 +1130,16 @@ static __attribute__((noinline)) void menu_key(int k)
 			else {
 				static char path[PATH_LEN];
 				snprintf_(path, sizeof(path), "%s/%s", cur_dir, FNAME(menu_sel));
+				if (list_disks) {
+					// into the drive, and the menu goes to "Load and run the disk":
+					// Enter for that, or back to the C64 for a change of disk
+					draw_footer("Putting the disk in...", 0); osd_update();
+					menu_mode = M_MAIN;
+					strlcpy_(disk, path, PATH_LEN);
+					if (disk_insert()) menu_sel = MI_DISKRUN; else { disk[0] = 0; menu_sel = MI_DISK; }
+					cfg_save();
+					break;
+				}
 				draw_footer("Loading...", 0); osd_update();
 				menu_mode = M_MAIN; menu_sel = MI_PROG;
 				strlcpy_(prog, path, PATH_LEN);
@@ -1119,13 +1259,18 @@ int main(void)
 	c64_keys_clear();
 	set_video();
 	core_write();
-	int last = autoload && prog[0];
-	int ok = sd_mounted && (last ? prog_start() || c64_start() : c64_start());
+	// the C64 on; the disk that was in the drive back in it; then, with
+	// "Start last game", the program or the disk that was started last
+	int ok = sd_mounted && c64_start();
+	if (ok && disk[0] && !disk_insert()) { disk[0] = 0; status_msg[0] = 0; }
+	int last = ok && autoload && (last_disk ? disk_in : prog[0] != 0);
+	if (last) last = last_disk ? disk_run() : prog_start();
 	if (!ok || !last) menu_open();
 	input_pads(1);
 	for (;;) {
 		input_poll();
 		prog_poll();
+		disk_poll();
 		if ((osd_visible() || input_pads_held()) != joyoff_set) core_write();
 		POST = 0x80 | ((millis() >> 9) & 0x3F);
 		uint32_t mp;

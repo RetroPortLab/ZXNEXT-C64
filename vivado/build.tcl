@@ -43,6 +43,8 @@ read_vhdl -vhdl2008 [list $rtl/t65/T65_Pack.vhd $rtl/t65/T65_ALU.vhd $rtl/t65/T6
 read_vhdl -vhdl2008 [list $rtl/c64/spram.vhd $rtl/c64/cpu_6510.vhd $rtl/c64/fpga64_rgbcolor.vhd $rtl/c64/c64_matrix.vhd \
 	$rtl/c64/fpga64_buslogic.vhd $rtl/c64/video_vicII_656x.vhd $rtl/c64/fpga64_sid_iec.vhd $rtl/c64/c64_ports.vhd]
 read_verilog -sv [lsort [glob $rtl/sid/*.sv]]
+read_vhdl -vhdl2008 [list $rtl/c1541/c1541_cpu.vhd $rtl/c1541/iecdrv_via6522.vhd]
+read_verilog -sv [list $rtl/c1541/lfsr.v $rtl/c1541/c1541_direct_gcr.sv $rtl/c1541/c1541_logic.sv $rtl/c1541/c1541_next.sv]
 read_verilog -sv [list $rtl/c64/mos6526.v $rtl/c64/c1351.v $rtl/c64_machine.sv $root/next/c64next_core.sv]
 read_verilog [list \
 	$root/next/c64next_top.v \

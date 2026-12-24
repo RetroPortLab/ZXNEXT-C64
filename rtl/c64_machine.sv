@@ -5,8 +5,8 @@
 // clocks 0, 4, 8 ... of each 32 (the VIC-II's fetch at 12, the 6510's at 16,
 // 20, 24 and 28 with turbo, at 28 without), so:
 //   clocks 0-1 of every four: the C64's access, if it wants one
-//   clocks 2-3: everyone else's (host_*: the control CPU; the drives and
-//   the REU will share it)
+//   clocks 2-3: everyone else's: the drive's (drv_*, a byte at a time; it
+//   goes first) and the control CPU's (host_*); the REU will share it
 // An access has its address for two clocks and a read's data is taken at the
 // end of the first (30 ns after the address: the SRAM needs 10); a write's WE is low from the middle of the first to the middle of the
 // second, and the data stands for both.  Block RAM is left for the machine; there is no clk_mem.
@@ -14,7 +14,7 @@
 // SRAM map (bytes; words are little-endian):
 //   0x000000  the C64's 64 KB           0x010000  BASIC 8 KB, KERNAL 8 KB
 //   0x014000  character ROM 4 KB        0x018000  drive ROM, up to 32 KB
-//   0x020000  drives' RAM and tracks    0x100000  cartridge, 1 MB
+//   0x020000  the disk, 8 KB a half track 0x100000  cartridge, 1 MB
 //   0x200000  REU or GeoRAM, 2 MB
 //
 // GPL-3.0 (Tyke / Retro Port Lab)
@@ -64,6 +64,14 @@ module c64_machine
 	output reg [15:0] host_q = 0,
 	output reg    host_ack = 0,  // one clock: done (host_q has the word)
 
+	// the drive's (rtl/c1541/c1541_next.sv)
+	input         drv_req,       // held until drv_ack
+	input         drv_we,
+	input  [19:0] drv_a,         // bytes
+	input   [7:0] drv_d,
+	output reg [7:0] drv_q = 0,
+	output reg    drv_ack = 0,
+
 	output reg [20:0] sram_a = 0,
 	output reg [15:0] sram_dout = 0,
 	(* dont_touch = "true" *)
@@ -108,10 +116,11 @@ c64_ports c64
 wire [21:0] c_a = rom_sel[1] ? {10'h014, ram_a[11:0]} :
                   rom_sel[0] ? {8'h04, ram_a[14], ram_a[12:0]} :        // A000-BFFF: BASIC, E000-FFFF: KERNAL
                                {6'd0, ram_a};
-reg   c_rd = 0, c_hi = 0, h_run = 0, h_rd = 0, we_now = 0;
+reg   c_rd = 0, c_hi = 0, h_run = 0, d_run = 0, d_hi = 0, we_now = 0;
 wire  slot_c = cyc[1:0] == 2'd0;
 wire  slot_h = cyc[1:0] == 2'd2;
-wire  h_go   = slot_h & host_req & ~h_run & ~host_ack;
+wire  d_go   = slot_h & drv_req & ~drv_ack;
+wire  h_go   = slot_h & host_req & ~host_ack & ~d_go;
 
 always @(posedge clk_sys) begin
 	c_rd     <= 0;
@@ -142,6 +151,20 @@ always @(posedge clk_sys) begin
 		we_now     <= host_we;
 	end
 	if (h_run) begin host_q <= sram_din; host_ack <= 1; h_run <= 0; end
+
+	drv_ack <= 0;
+	if (d_go) begin
+		d_run      <= 1;
+		d_hi       <= drv_a[0];
+		sram_a     <= {2'b00, drv_a[19:1]};
+		sram_dout  <= {drv_d, drv_d};
+		sram_ub_n  <= drv_we & ~drv_a[0];
+		sram_lb_n  <= drv_we &  drv_a[0];
+		sram_drive <= {16{drv_we}};
+		sram_oe_n  <= drv_we;
+		we_now     <= drv_we;
+	end
+	if (d_run) begin drv_q <= d_hi ? sram_din[15:8] : sram_din[7:0]; drv_ack <= 1; d_run <= 0; end
 end
 always @(negedge clk_sys) sram_we_n <= ~we_now;
 endmodule

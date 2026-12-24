@@ -1,23 +1,31 @@
-# NEXTC64 0.4
+# NEXTC64 0.5
 
 A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Retro Port Lab).
 
-**An early version.** It loads programs (.prg) from the SD card. Disks, cartridges and tapes are still to come.
+**An early version.** It loads programs (.prg) and disks (.d64 and .g64) from the SD card. Cartridges and tapes are still to come.
+
+## New in 0.5
+
+- A 1541 disk drive. Put .d64 or .g64 disks in `\c64\disks`, choose one with **Disk** in the menu, and **Load and run the disk** starts it. What the C64 saves is written back to the disk file.
+- The drive needs its own ROM, which you add to `\c64\system` (see Installing). For JiffyDOS, put its KERNAL and its 1541 ROM together in a folder there.
 
 ## Installing
 
 1. Copy the `machines` and `c64` folders to the root of your Next's SD card.
 2. Put the C64's ROMs (BASIC, KERNAL and character ROM) in `\c64\system`. None come with the core. The files are recognised by what is in them, so their names don't matter; the ones that come with the VICE emulator work as they are.
-3. Put your programs in `\c64\programs`. (There are folders for disks, cartridges and tapes too, for later versions. Files in other folders still work.)
-4. Start the Next, hold **C** for the cores list, and choose **NEXTC64**. (It has its own folder, `machines\nextc64`, so another C64 core on the card stays as it is.)
+3. For disks, put the 1541's ROM (16 KB) in `\c64\system` as well. The one that comes with the VICE emulator works as it is. Without it there is no drive, and programs still load.
+4. Put your programs in `\c64\programs` and your disks in `\c64\disks`. (There are folders for cartridges and tapes too, for later versions. Files in other folders still work.)
+5. Start the Next, hold **C** for the cores list, and choose **NEXTC64**. (It has its own folder, `machines\nextc64`, so another C64 core on the card stays as it is.)
 
 ## Using it
 
 **The menu** opens with **F12**, the Next's **Drive** button, or **Start + Z** on a Mega Drive pad. Move with the cursor keys or a pad; Enter (or the fire button) chooses, Esc goes back.
 
 - **Program**: Enter chooses a .prg file. The C64 restarts, and the program is loaded and run. Right loads it again.
+- **Disk**: Enter chooses a .d64 or .g64 disk and puts it in the drive (device 8). Left takes it out. To change disks in the middle of a game, choose the next one and go back to the game with Esc. A disk file marked read-only on the SD card is write-protected.
+- **Load and run the disk**: restarts the C64, types `LOAD"*",8,1` for you and then `RUN`. Or type your own commands: `LOAD"$",8` and `LIST` show what is on a disk.
 - **Reset the C64**. The Next's Reset button does the same; held for two seconds it goes back to the Next.
-- **Machine**: the ROM set, PAL or NTSC, the VIC-II and CIA types, turbo, a 1351 mouse (a PS/2 mouse), pause with the menu, and Start last game.
+- **Machine**: the ROM set, PAL or NTSC, the VIC-II and CIA types, turbo, a 1351 mouse (a PS/2 mouse), pause with the menu, and Start last game (the program or disk you ran last). The disk that was in the drive is put back each time the core starts.
 - **Controls**: Mega Drive pads or Atari sticks, which port of the Next is player 1, whether player 1 is the C64's joystick 1 or 2, and which pad button does what (choose a job, then press the button).
 - **Keyboard**: keys that work as a joystick, and how the symbol keys are read.
 - **Picture**: HDMI at 720p, 576p (PAL) or 480p, the shape, border, colours, scanlines, a CRT mask (stripes or dots) and position, and what the VGA connector gives.
@@ -29,14 +37,16 @@ A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Re
 
 **The Next's keyboard.** Symbol Shift gives the symbols printed on the keys. BREAK is RUN/STOP, GRAPH is CTRL, EDIT is the Commodore key, TRUE VIDEO is INST and INV VIDEO is HOME. EXTEND and then 1 to 8 gives F1 to F8, 9 the left arrow and 0 RESTORE; EXTEND and then ENTER opens the menu.
 
-**Other ROMs.** Put JiffyDOS's KERNAL, or a C64GS's or Japanese C64's ROMs, in a folder of their own in `\c64\system`, and choose it on the Machine page.
+**Other ROMs.** Put JiffyDOS's KERNAL and its 1541 ROM, or a C64GS's or Japanese C64's ROMs, in a folder of their own in `\c64\system`, and choose it on the Machine page. What the folder hasn't got is taken from `\c64\system`.
+
+**Saving to disk.** Wait for the drive to finish before you switch off or leave the core: a saved track reaches the SD card about half a second after the drive stops writing.
 
 Settings are kept in `\c64\nextc64.cfg`.
 
 ## Credits
 
 - NEXTC64: Tyke (Retro Port Lab).
-- The C64: MiSTer's C64 core, from Peter Wendrich's FPGA64, with work by Sorgelig, Dar and others. 6510: T65 by Daniel Wallner and others. CIA: Rayne and slingshot. The SID's filter: from Dag Lem's reDIP-SID.
+- The C64: MiSTer's C64 core, from Peter Wendrich's FPGA64, with work by Sorgelig, Dar and others. The 1541: Dar, Sorgelig, Mark McDougall and Robin Wünderlich, with Gideon Zweijtzer's 6522. 6510: T65 by Daniel Wallner and others. CIA: Rayne and slingshot. The SID's filter: from Dag Lem's reDIP-SID.
 - Control processor: PicoRV32 by Claire Wolf. Files: FatFs by ChaN. HDMI: hdl-util's HDMI by Sameer Puri.
 - The picture on the cores screen: from a photo by Evan-Amos (public domain, Wikimedia Commons).
 
