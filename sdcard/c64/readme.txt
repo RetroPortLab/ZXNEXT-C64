@@ -1,3 +1,8 @@
-NEXTC64: this folder is for your C64 programs (.prg), in any folders you
-like.  The C64's ROMs go in the "system" folder: see the readme there.
-The core's settings are kept here too (nextc64.cfg).
+NEXTC64: this folder is for your C64 files.
+  programs  .prg programs
+  disks     .d64 and .g64 disks      (from a later version of the core)
+  carts     .crt cartridges          (from a later version of the core)
+  tapes     .tap tapes               (from a later version of the core)
+  system    the C64's ROMs: see the readme there
+Files in other folders work too.  The core's settings are kept here
+(nextc64.cfg).

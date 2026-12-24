@@ -226,6 +226,7 @@ video_c64 video
 	.pcm_r    (pcm_r),
 	.pcm_ce   (pcm_ce),
 	.scanlines(video_cfg[1:0]),
+	.mask     (video_cfg[10:9]),
 	.dvi_mode (misc[2]),
 	.aspect43 (video_cfg[3]),
 	.mode720  (sel720),

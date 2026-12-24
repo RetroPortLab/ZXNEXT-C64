@@ -2,6 +2,13 @@
 
 A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.3 was built in Vivado 2026.2 on 24 Dec 2026: timing met (worst slack +0.197 ns), 11,237 LUTs (54 %), 24.5 block RAM tiles, 24 DSPs, DRC with no errors; corever reads 0.03.00. It is on the Next's SD card (E:\\machines\\nextc64). Not yet tried on a Next.** (0.2 stopped in Vivado at once: a `default_nettype none in sid_dac.sv.) The Next already has an official C64 core; this one is from MiSTer's (MiSTer-devel/C64_MiSTer ba3d793, 18 Dec 2026), and is installed in \machines\nextc64 so as not to touch another's folder.
 
+## 0.4 (24 Dec 2026, not yet built)
+Tyke's three additions, from a list of what C64 core users ask for:
+- Folders: /c64/programs, disks, carts, tapes (made by build_all, and by the firmware at start if missing); the program list opens in /c64/programs.
+- The NMI button held a second steps HDMI through 720p, 576p (PAL only), 480p and saves it: for a monitor that shows nothing. To be a shared rule.
+- CRT mask on the Picture page (video_cfg[10:9]: stripes or dots; next/video_c64.v, one more register stage after the scanlines; the menu has none). To be a shared rule.
+Checked: sim/menu (the key, the folders, the page), sim/video (the mask's pattern; line lengths unchanged), sim/system (boots and runs the program). Yosys: the video 53 LUTs more.
+
 ## Tyke's choices (24 Dec 2026): everything offered
 - Loading: disks D64 and G64 (a 1541, written back), cartridges (CRT) and PRG, tapes (TAP, with a counter), a second drive and D81.
 - Sound: 6581 or 8580, SID filter settings, a second SID with a choice of address, OPL2 and DigiMax.
@@ -54,7 +61,7 @@ On a Next, nothing. Joysticks, mouse, turbo, the second SID's sound, the 8580, R
 - cpu_6510, fpga64_rgbcolor, spram, T65 and the SID files: written so that ghdl, Verilator, Yosys and Vivado take them; no change in what they do is intended.  (0.3) The SID's DAC weights and tables are constants (they were variables set only by an initial block, which Vivado may leave undriven); the new sid_dac was compared with the old one for every input.
 
 ## Next steps
-1. Tyke tries 0.3 on the Next.
+1. Tyke builds 0.4 (build_all_0.4.bat) and tries it on the Next.
 2. The 1541 with D64, then G64, and the drive's track and light on the screen.
 3. Cartridges, REU and GeoRAM; tape; fast loading; OPL2 and DigiMax; paddles; the SID filter's settings.
 4. Save states, last, if there is room.

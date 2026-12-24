@@ -36,6 +36,7 @@ module video_c64
 
 	// options (any clock, quasi-static)
 	input   [1:0] scanlines,    // 0 off, 1 25 %, 2 50 %, 3 75 %
+	input   [1:0] mask,         // (NEXTC64 0.4) CRT mask: 0 off, 1 stripes (aperture grille), 2 dots (shadow mask)
 	input         dvi_mode,
 	input         aspect43,     // 720p: 896 pixels wide (4:3) instead of 1024
 	input         mode720,      // HDMI as 1280x720p (clk_vid then 74.25 MHz) instead of 720x480p
@@ -593,7 +594,7 @@ function [7:0] dim(input [7:0] c, input [1:0] s);
 	endcase
 endfunction
 
-reg  [23:0] rgb1;
+reg  [23:0] rgb1, rgb1p;
 reg         bl_s = 0;
 always @(posedge clk_vid) bl_s <= blend;
 // composite blend: the mean of the pixel and the one before, 8 bits
@@ -608,9 +609,23 @@ wire  [7:0] c_r = bl_on ? mix(pix12[17:12], pprev[17:12]) : x8(pix12[17:12]);
 wire  [7:0] c_g = bl_on ? mix(pix12[11:6],  pprev[11:6])  : x8(pix12[11:6]);
 wire  [7:0] c_b = bl_on ? mix(pix12[5:0],   pprev[5:0])   : x8(pix12[5:0]);
 reg         de1 = 0, hs1 = 0, vs1 = 0;
+reg         de1p = 0, hs1p = 0, vs1p = 0;
+// (NEXTC64 0.4) the CRT mask: the output's pixels in threes, each for one of
+// red, green and blue; the other two colours of a pixel are shown at three
+// quarters.  Stripes: the same on every line (an aperture grille).  Dots:
+// every two lines the threes start a pixel along (a shadow mask).
+// The menu, drawn after this, has none.
+reg   [1:0] mk_s = 0, mk_n = 0;
+function [7:0] msk(input [7:0] c, input keep); msk = keep ? c : c - {2'b00, c[7:2]}; endfunction
+wire  [2:0] mk_keep = mk_s == 2'd0 ? 3'b111 : mk_n == 2'd0 ? 3'b100 : mk_n == 2'd1 ? 3'b010 : 3'b001;
 always @(posedge clk_vid) begin
-	rgb1 <= !(de0 && pic0) ? 24'd0 : odd0 ? {dim(c_r, sl_p), dim(c_g, sl_p), dim(c_b, sl_p)} : {c_r, c_g, c_b};
-	de1 <= de0; hs1 <= hs0; vs1 <= vs0;
+	rgb1p <= !(de0 && pic0) ? 24'd0 : odd0 ? {dim(c_r, sl_p), dim(c_g, sl_p), dim(c_b, sl_p)} : {c_r, c_g, c_b};
+	de1p <= de0; hs1p <= hs0; vs1p <= vs0;
+	mk_s <= mask;
+	if (!de1p) mk_n <= (mk_s == 2'd2 && v[1]) ? 2'd2 : 2'd0;
+	else mk_n <= mk_n == 2'd2 ? 2'd0 : mk_n + 1'd1;
+	rgb1 <= {msk(rgb1p[23:16], mk_keep[2]), msk(rgb1p[15:8], mk_keep[1]), msk(rgb1p[7:0], mk_keep[0])};
+	de1 <= de1p; hs1 <= hs1p; vs1 <= vs1p;
 end
 
 // ------------------------------------------------------------------ 15 kHz RGB

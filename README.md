@@ -1,4 +1,4 @@
-# NEXTC64 0.3
+# NEXTC64 0.4
 
 A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Retro Port Lab).
 
@@ -8,7 +8,7 @@ A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Re
 
 1. Copy the `machines` and `c64` folders to the root of your Next's SD card.
 2. Put the C64's ROMs (BASIC, KERNAL and character ROM) in `\c64\system`. None come with the core. The files are recognised by what is in them, so their names don't matter; the ones that come with the VICE emulator work as they are.
-3. Put your programs anywhere in `\c64`.
+3. Put your programs in `\c64\programs`. (There are folders for disks, cartridges and tapes too, for later versions. Files in other folders still work.)
 4. Start the Next, hold **C** for the cores list, and choose **NEXTC64**. (It has its own folder, `machines\nextc64`, so another C64 core on the card stays as it is.)
 
 ## Using it
@@ -20,8 +20,10 @@ A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Re
 - **Machine**: the ROM set, PAL or NTSC, the VIC-II and CIA types, turbo, a 1351 mouse (a PS/2 mouse), pause with the menu, and Start last game.
 - **Controls**: Mega Drive pads or Atari sticks, which port of the Next is player 1, whether player 1 is the C64's joystick 1 or 2, and which pad button does what (choose a job, then press the button).
 - **Keyboard**: keys that work as a joystick, and how the symbol keys are read.
-- **Picture**: HDMI at 720p, 576p (PAL) or 480p, the shape, border, colours, scanlines and position, and what the VGA connector gives.
+- **Picture**: HDMI at 720p, 576p (PAL) or 480p, the shape, border, colours, scanlines, a CRT mask (stripes or dots) and position, and what the VGA connector gives.
 - **Sound**: 6581 or 8580 SID, a second SID, filters, stereo or mono.
+
+**No picture?** Hold the Next's **NMI** button for a second: HDMI changes to the next of 720p, 576p and 480p. Do it again for the one after. The choice is remembered.
 
 **PC keyboard.** Esc is RUN/STOP, Page Up is RESTORE, Ctrl or Tab is CTRL, Alt is the Commodore key, Caps Lock is SHIFT LOCK, End is the pound sign and Page Down the up arrow. F1 to F8, Home, Insert, Delete and the cursor keys are themselves.
 

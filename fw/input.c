@@ -68,6 +68,8 @@ static int hotkey_menu;
 static int hotkey_reset;
 int input_take_menu_toggle(void) { int r = hotkey_menu; hotkey_menu = 0; return r; }
 int input_take_reset(void)       { int r = hotkey_reset; hotkey_reset = 0; return r; }
+static int hotkey_video;
+int input_take_video(void)       { int r = hotkey_video; hotkey_video = 0; return r; }
 
 // PS/2 set 2 code -> a character, for jumping in the file list
 static char key_chr(uint8_t c)
@@ -633,6 +635,11 @@ static void buttons_poll(void)
 	if (pressed & BTN_RESET) reset_t0 = millis();
 	if ((b & BTN_RESET) && millis() - reset_t0 > 2000) { CORE_CFG = 0; MISC = MISC_REBOOT_NEXT; }   // back to NextZXOS (the console held first)
 	if ((btn_prev & BTN_RESET) && !(b & BTN_RESET)) hotkey_reset = 1;
+	// (0.4) the NMI button held for a second: the next HDMI mode, for a
+	// monitor that shows nothing (once a hold)
+	static uint32_t nmi_t0; static uint8_t nmi_done;
+	if (pressed & BTN_NMI) { nmi_t0 = millis(); nmi_done = 0; }
+	if ((b & BTN_NMI) && !nmi_done && millis() - nmi_t0 > 1000) { hotkey_video = 1; nmi_done = 1; }
 	btn_prev = b;
 }
 

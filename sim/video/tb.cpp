@@ -9,7 +9,7 @@
 #define V(x) t->rootp->video_c64__DOT__##x
 int main(int argc,char**argv){
 	int m720=atoi(argv[1]), border=atoi(argv[2])&1, a43=atoi(argv[3]), ntsc=argc>4?atoi(argv[4]):0, lines=ntsc?263:312, dots=ntsc?2080:2016, frames=argc>5?atoi(argv[5]):7; const char*out=argc>6?argv[6]:0;
-	Vvideo_c64*t=new Vvideo_c64; t->mode720=m720; t->border=border; t->aspect43=a43; t->rst=1; t->ntsc=ntsc; t->pos=0; t->pal576=atoi(argv[2])>>1;
+	Vvideo_c64*t=new Vvideo_c64; t->mode720=m720; t->border=border; t->aspect43=a43; t->rst=1; t->ntsc=ntsc; t->mask=getenv("MASK")?atoi(getenv("MASK")):0; t->pos=0; t->pal576=atoi(argv[2])>>1;
 	// times in femtoseconds: clk_sys 21.525 MHz, clk_pix 27, clk_vid 27 or 74.25
 	double ps=ntsc?1e9*33/40/27/2:1e9*6/7/27/2, pp=1e9/27.0/2, pv=m720?1e9/74.25/2:pp; double ts=0,tp=1.7,tv=m720?3.1:1.7;
 	long sc=0; int W=m720?1280:720, H=m720?720:576; std::vector<uint8_t> im(W*H*3,0);

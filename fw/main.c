@@ -62,6 +62,7 @@ static uint8_t hdmi720 = 1;      // a new install starts at 720p
 static uint8_t pal576;
 static uint8_t aspect43 = 1;     // 720p: 4:3 or wide (whole pixels)
 static uint8_t scanlines;
+static uint8_t crt_mask;         // 0 off, 1 stripes, 2 dots
 static uint8_t cblend;           // composite blend (each pixel with the one before)
 static uint8_t vga_mode;         // VGA connector: 0 as the Next is set up, 1 31 kHz, 2 15 kHz RGB
 static int8_t  next_rgb = -1;    // the Next's config.ini: 1 scandoubler=0 (RGB), 0 VGA, -1 not found
@@ -87,7 +88,7 @@ static const struct { const char *key; uint8_t *v; uint8_t max; } cfg_num[] = {
 	{ "hdmi_left_right", &pos[0], 100 }, { "hdmi_up_down", &pos[1], 100 }, { "rgb_left_right", &pos[2], 100 }, { "rgb_up_down", &pos[3], 100 },
 	{ "job_b", &job[0], JOBS - 1 }, { "job_c", &job[1], JOBS - 1 }, { "job_z", &job[2], JOBS - 1 }, { "job_y", &job[3], JOBS - 1 },
 	{ "job_x", &job[4], JOBS - 1 }, { "job_a", &job[5], JOBS - 1 }, { "job_start", &job[6], JOBS - 1 }, { "job_mode", &job[7], JOBS - 1 },
-	{ "aspect43", &aspect43, 1 }, { "scanlines", &scanlines, 3 }, { "composite_blend", &cblend, 1 },
+	{ "aspect43", &aspect43, 1 }, { "scanlines", &scanlines, 3 }, { "crt_mask", &crt_mask, 2 }, { "composite_blend", &cblend, 1 },
 	{ "lowpass", &lowpass, 2 }, { "hdmi_audio", &hdmi_audio, 1 }, { "autoload", &autoload, 1 },
 	{ "keys_by_character", &kb_chars, 1 }, { "pc_keyboard_us", &kb_pc_us, 1 },
 };
@@ -183,7 +184,7 @@ static int vga_rgb(void) { return vga_mode == 2 || (vga_mode == 0 && next_rgb ==
 
 static void set_video(void)
 {
-	VIDEO = (scanlines & 3) | (aspect43 ? 8u : 0) | (cblend ? 0x40u : 0) | (pal576 ? 0x100u : 0) | ((uint32_t)hdmi720 << 14);
+	VIDEO = (scanlines & 3) | (aspect43 ? 8u : 0) | (cblend ? 0x40u : 0) | (pal576 ? 0x100u : 0) | ((uint32_t)(crt_mask & 3) << 9) | ((uint32_t)hdmi720 << 14);
 	MISC  = (hdmi_audio ? 0 : MISC_DVI) | (vga_rgb() ? MISC_RGB15K : 0);
 	uint32_t p = 0;
 	for (int i = 0; i < 4; i++) p |= (uint32_t)((pos[i] - 50) & 0x7F) << (i * 7);
@@ -462,7 +463,7 @@ static void prog_poll(void)
 static int menu_mode, menu_sel, menu_top;
 static int file_count, wn, wrank;
 static uint8_t wmode, wkeyed;
-static char cur_dir[128] = "/c64";
+static char cur_dir[128] = "/c64/programs";
 
 static char *mk_entry(char *e, int cls, const char *name) { e[0] = cls; strlcpy_(e + 1, name, SLOT - 1); return e; }
 static int ecmp(const char *a, const char *b) { return a[0] != b[0] ? a[0] - b[0] : strcasecmp(a + 1, b + 1); }
@@ -555,7 +556,7 @@ static int kidx(int a) { return kwho == 2 ? KM_CON + 1 + a : kwho * 6 + a; }
 enum { MI_PROG, MI_RESET, MI_MACH, MI_CTRL, MI_KEYS, MI_VIDEO, MI_SOUND, MI_EXIT, MAIN_ITEMS };
 enum { HI_SYS, HI_TV, HI_VIC, HI_CIA, HI_TURBO, HI_TSPEED, HI_MOUSE, HI_RUN, HI_PAUSE, HI_AUTO, HI_BACK, MACH_ITEMS };
 enum { CI_MDPAD, CI_SWAP, CI_PORT, CI_JOB0, CI_DEFAULT = CI_JOB0 + 6, CI_BACK, CTRL_ITEMS };
-enum { VI_HDMI, VI_SHAPE, VI_BORDER, VI_PALETTE, VI_SCAN, VI_CBLEND, VI_VGA, VI_HX, VI_HY, VI_RX, VI_RY, VI_BACK, VIDEO_ITEMS };
+enum { VI_HDMI, VI_SHAPE, VI_BORDER, VI_PALETTE, VI_SCAN, VI_MASK, VI_CBLEND, VI_VGA, VI_HX, VI_HY, VI_RX, VI_RY, VI_BACK, VIDEO_ITEMS };
 enum { SI_SID1, SI_SID2AT, SI_SID2, SI_FILTER, SI_DIGI, SI_MONO, SI_LOWPASS, SI_AUDIO, SI_BACK, SOUND_ITEMS };
 static uint8_t mach_dirty;       // the Machine page changed something that needs the C64 started again
 
@@ -589,6 +590,7 @@ static void draw_footer(const char *text, int warn)
 
 
 static const char *const scan_names[4] = { "off", "light (25%)", "medium (50%)", "dark (75%)" };
+static const char *const mask_names[3] = { "off", "stripes", "dots" };
 static const char *const lp_names[3] = { "off", "light", "strong" };
 static const char *const vic_names[3] = { "656x (breadbin)", "856x (C64C)", "early 856x" };
 static const char *const pal_names[8] = { "Colodore", "Ultimate", "Pepto PAL", "VICE", "VICE 6569R1", "VICE 6569R5", "VICE 8565R2", "Lemon64" };
@@ -718,6 +720,7 @@ static void draw_menu(void)
 		osd_item(1 + VI_BORDER, IC_VIDEO, "Border", border ? "shown" : "hidden", menu_sel == VI_BORDER, 1);
 		osd_item(1 + VI_PALETTE, IC_VIDEO, "Colours", pal_names[palette], menu_sel == VI_PALETTE, 1);
 		osd_item(1 + VI_SCAN, IC_VIDEO, "Scanlines", scan_names[scanlines & 3], menu_sel == VI_SCAN, 1);
+		osd_item(1 + VI_MASK, IC_VIDEO, "CRT mask", mask_names[crt_mask], menu_sel == VI_MASK, 1);
 		osd_item(1 + VI_CBLEND, IC_VIDEO, "Composite blend", cblend ? "on" : "off", menu_sel == VI_CBLEND, 1);
 		osd_item(1 + VI_VGA, IC_VIDEO, "VGA", vga_mode == 1 ? "31 kHz" : vga_mode == 2 ? "15 kHz RGB" : rgb ? "as Next: RGB" : "as Next: 31 kHz", menu_sel == VI_VGA, 1);
 		{
@@ -795,11 +798,13 @@ static void menu_close(void)
 static void open_files(void)
 {
 	menu_mode = M_FILES;
+	// (0.4) where the last program came from, else where the list was left
+	// (/c64/programs to start with); /c64 if that folder has gone
 	if (prog[0]) {
 		strlcpy_(cur_dir, prog, sizeof(cur_dir));
 		char *s = strrchr(cur_dir, '/'); if (s) *s = 0; else cur_dir[0] = 0;
-		DIR d; if (f_opendir(&d, cur_dir[0] ? cur_dir : "/") != FR_OK) strcpy(cur_dir, "/c64"); else f_closedir(&d);
 	}
+	DIR d; if (f_opendir(&d, cur_dir[0] ? cur_dir : "/") != FR_OK) strcpy(cur_dir, "/c64"); else f_closedir(&d);
 	win_start(prog[0] ? basename_(prog) : 0);
 }
 
@@ -927,6 +932,7 @@ static __attribute__((noinline)) void menu_key(int k)
 			case VI_BORDER: border = !border; core_write(); break;
 			case VI_PALETTE: palette = (palette + d) & 7; core_write(); break;
 			case VI_SCAN:   scanlines = (scanlines + d) & 3; break;
+			case VI_MASK:   crt_mask = step3(crt_mask, k); break;
 			case VI_CBLEND: cblend = !cblend; break;
 			case VI_VGA:    vga_mode = step3(vga_mode, k); break;
 			case VI_HX: case VI_HY: case VI_RX: case VI_RY: {   // (Enter: back to the middle)
@@ -1103,6 +1109,11 @@ int main(void)
 	pick_home_card();
 	POST = sd_mounted ? 0x02 : 0x42;
 	if (sd_mounted) { next_cfg_load(); cfg_load(); }
+	if (sd_mounted) {
+		// (0.4) the folders for each kind of file, made if they aren't there
+		FILINFO fi;
+		if (f_stat("/c64", &fi) == FR_OK) { f_mkdir("/c64/programs"); f_mkdir("/c64/disks"); f_mkdir("/c64/carts"); f_mkdir("/c64/tapes"); }
+	}
 	input_keymap(keys);
 	input_spectrum_keys(1);
 	c64_keys_clear();
@@ -1121,6 +1132,15 @@ int main(void)
 		if (input_mouse_packet(&mp)) CORE_CFG6 = mp;
 		if (input_take_menu_toggle()) { if (osd_visible()) { if (menu_mode == M_MACH) mach_leave(); menu_close(); } else menu_open(); }
 		if (input_take_reset()) console_reset();
+		if (input_take_video() && !vga_rgb()) {
+			// (0.4) the next HDMI mode: 720p, 576p (PAL only), 480p
+			int m = hdmi720 ? 0 : pal576 ? 1 : 2;
+			m = (m + 1) % 3;
+			if (m == 1 && ntsc) m = 2;
+			hdmi720 = m == 0; pal576 = m == 1;
+			set_video(); cfg_save();
+			if (osd_visible()) draw_menu();
+		}
 		if (osd_visible()) {
 			joy_menu_poll();
 			learn_poll();

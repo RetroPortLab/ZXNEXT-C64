@@ -18,6 +18,7 @@ int  input_menu_key(void);
 void input_menu_push(int k);
 int  input_take_menu_toggle(void);
 int  input_take_reset(void);
+int  input_take_video(void);             // the NMI button held a second: the next HDMI mode
 void input_pads(int on);                 // the pads' buttons give their keys
 int  input_pads_held(void);              // Start + Z still held after opening the menu (or a button after closing it)
 void input_pads_hold(void);              // keep the pads from the game until every button is up

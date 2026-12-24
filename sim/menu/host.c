@@ -1,7 +1,7 @@
 // NEXTC64: the menu firmware built for this computer, to try its menus.
 // The registers are plain memory at their own address; the SD card is an
 // image file; the joystick's bits move the menu and each page is printed.
-//   ./menu card.img "M ? D D E ? ..."    M the menu button, U D L R, E enter, X back, ? print, W wait
+//   ./menu card.img "M ? D D E ? ..."    M the menu button, V the NMI button held, U D L R, E enter, X back, ? print, W wait
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +38,7 @@ int main(int argc, char **argv)
 		case 'M': bit = 1u << 16; break;
 		case 'U': bit = 0x08; break; case 'D': bit = 0x04; break; case 'L': bit = 0x02; break; case 'R': bit = 0x01; break;
 		case 'E': bit = 0x10; break; case 'X': bit = 0x20; break;
+		case 'V': REG(0x0D) = 1u << 17; usleep(150000); REG(0x0D) = 0; usleep(60000); continue;   // the NMI button held
 		case '?': usleep(60000); osd_dump(); continue;
 		case 'W': usleep(1000000); continue;
 		default: continue;
