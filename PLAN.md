@@ -1,6 +1,6 @@
 # NEXTC64: plan and state (24 Dec 2026)
 
-A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.3 is the first version to build (0.2 stopped in Vivado at once: a `default_nettype none in sid_dac.sv): the C64 with the Next's shell and menu, .prg programs from the SD card. Not yet built in Vivado, not tried on a Next.** The Next already has an official C64 core; this one is from MiSTer's (MiSTer-devel/C64_MiSTer ba3d793, 18 Dec 2026), and is installed in \machines\nextc64 so as not to touch another's folder.
+A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.3 was built in Vivado 2026.2 on 24 Dec 2026: timing met (worst slack +0.197 ns), 11,237 LUTs (54 %), 24.5 block RAM tiles, 24 DSPs, DRC with no errors; corever reads 0.03.00. It is on the Next's SD card (E:\\machines\\nextc64). Not yet tried on a Next.** (0.2 stopped in Vivado at once: a `default_nettype none in sid_dac.sv.) The Next already has an official C64 core; this one is from MiSTer's (MiSTer-devel/C64_MiSTer ba3d793, 18 Dec 2026), and is installed in \machines\nextc64 so as not to touch another's folder.
 
 ## Tyke's choices (24 Dec 2026): everything offered
 - Loading: disks D64 and G64 (a 1541, written back), cartridges (CRT) and PRG, tapes (TAP, with a counter), a second drive and D81.
@@ -47,7 +47,7 @@ Yosys LUTs for the XC7A35T (20,800); Vivado has come out about 10 % lower on pas
 - tools/elab_check.py: no errors. (The VHDL is checked by ghdl.)
 
 ## Not checked
-On a Next, nothing. In Vivado: that the VHDL and Verilog join, timing. Joysticks, mouse, turbo, the second SID's sound, the 8580, RESTORE, games of any kind. 720p at 50 Hz is 936 lines a frame, not the standard 750: some monitors may refuse it (576p is the standard one).
+On a Next, nothing. Joysticks, mouse, turbo, the second SID's sound, the 8580, RESTORE, games of any kind. 720p at 50 Hz is 936 lines a frame, not the standard 750: some monitors may refuse it (576p is the standard one).
 
 ## Changes to MiSTer's files
 - fpga64_buslogic.vhd, fpga64_sid_iec.vhd: the ROMs taken out, rom_sel and cyc added; the PS/2 decoder replaced by the firmware's matrix (c64_matrix.vhd). c64_ports.vhd is a wrapper with std_logic_vector ports only.
