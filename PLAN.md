@@ -24,11 +24,11 @@ Yosys LUTs for the XC7A35T (20,800); Vivado has come out about 10 % lower on pas
 | A 1581 | 2,800 | 6502 855, CIA 539, controller 1,192 measured; the rest estimated |
 | Shell: control CPU, SD, pads, video, menu, HDMI | 6,000 | from NEXTMSX's 12,400 less its MSX |
 
-- Everything, with two drives that are each a 1541 or a 1581: about 27,900. **134 %.**
+- Everything, with two drives that are each a 1541 or a 1581: about 27,500. **132 %.**
 - Everything except the second drive and D81: about 19,600 (94 %), 18,600 with the cartridge saving. Around 80-85 % in Vivado.
 - Save states are not in any of these figures and are not measured.
 
-Proposed (Tyke to decide): two cores from one source, as NEXTSNES and NEXTSNESFX. NEXTC64 with everything but the second drive and D81; a second core with two drives and D81, without cartridges, OPL2 and the second SID.
+Proposed (Tyke to decide): two cores from one source, as NEXTSNES and NEXTSNESFX. NEXTC64 with everything but the second drive and D81; a second core with two 1541s, one of which can be a 1581 (D81) instead, without cartridges, OPL2 and the second SID: about 19,700 (95 %) by the same figures, so tight.
 
 ## Clocks: exact for both PAL and NTSC (next/clocks_c64.v, not yet built)
 - PAL 27 x 7 / 6 = 31.5 MHz: a line is 2,016 clocks = two 864-clock 576p lines = three 1,584-clock 720p lines.
@@ -43,7 +43,7 @@ Proposed (Tyke to decide): two cores from one source, as NEXTSNES and NEXTSNESFX
 ## Checked, in simulation only (sim/build.sh, sim/tb.cpp)
 - PAL and NTSC start to BASIC with 38,911 bytes free; 312 and 263 lines; every line 2,016 or 2,080 clocks.
 - Typing on a PS/2 keyboard: five POKEs run; the SID's output moves (not listened to), the border changes colour (docs/first_boot.png, PAL left, NTSC right).
-- The SRAM's rules (address and data steady while WE is low, no OE with it): none broken. 47 million host port reads made while the C64 ran, all right.
+- The SRAM's rules (address and data steady while WE is low, no OE with it): none broken. 58 million host port reads made while the C64 ran, all right.
 
 ## Not checked
 Games, the joystick, the mouse, turbo, the second SID, the 8580, timing in Vivado. Drives, cartridges, tape and REU are not connected yet (cartridge.v, reu.v and c1351.v are here, unused).
