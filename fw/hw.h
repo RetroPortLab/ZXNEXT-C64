@@ -66,6 +66,7 @@
 #define CC_JOYOFF     (1u << 27)
 #define CC_BORDER     (1u << 28)
 #define CC_PAUSE      (1u << 29)
+#define CC_DRVLIGHT   (1u << 31)        // the drive's light and track in the picture's corner
 #define CC_DRIVE      (1u << 30)        // the 1541 is there (its ROM is in the SRAM)
 #define CORE_CFG3   REG(0x2E)   // the C64 keyboard's PA lines 0-3 (fw/c64keys.c)
 #define CORE_CFG4   REG(0x2F)   // PA lines 4-7

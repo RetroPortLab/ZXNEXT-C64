@@ -28,6 +28,7 @@
 //   [28]    the border shown
 //   [29]    paused (the menu is open, with "pause with the menu" on)
 //   [30]    the 1541 is there: its ROM is in the SRAM (else it is held in reset)
+//   [31]    the drive's light and track shown in the picture's corner
 // core_cfg2 (0x2D): a job for each pad button, 4 bits each: B, C, Z, Y, X,
 //   A, Start, Mode (bits 3:0 = B): 0 none, 1 fire, 2 up (jump), 3 pause,
 //   4 SPACE, 5 reset, 6 the second fire button (C64GS: pot X)
@@ -402,12 +403,50 @@ wire [9:0] x0 = cfg[1] ? NTSC_X : PAL_X;
 wire [8:0] y0 = cfg[1] ? NTSC_Y : PAL_Y;
 wire [8:0] yn = cfg[1] ? 9'd240 : 9'd270;
 wire [9:0] hs0 = cfg[1] ? 10'd16 : 10'd10;
+
+// (0.6) the drive's light and track, in the bottom right corner of the C64's
+// 320 x 200 (so it shows with the border hidden too) while the light or the
+// motor is on: a black box 14 x 7 with the light (green; red when the track
+// has been written) and the track's two digits, 3 x 5 each.  core_cfg[31].
+function [14:0] digit3x5(input [3:0] d);
+	case (d)
+		4'd0: digit3x5 = 15'b111_101_101_101_111;
+		4'd1: digit3x5 = 15'b010_110_010_010_111;
+		4'd2: digit3x5 = 15'b111_001_111_100_111;
+		4'd3: digit3x5 = 15'b111_001_111_001_111;
+		4'd4: digit3x5 = 15'b101_101_111_001_001;
+		4'd5: digit3x5 = 15'b111_100_111_001_111;
+		4'd6: digit3x5 = 15'b111_100_111_101_111;
+		4'd7: digit3x5 = 15'b111_001_001_001_001;
+		4'd8: digit3x5 = 15'b111_101_111_101_111;
+		default: digit3x5 = 15'b111_101_111_001_111;
+	endcase
+endfunction
+wire [5:0] dl_trk  = d_track[6:1] + 6'd1;
+wire [2:0] dl_tens = dl_trk >= 6'd40 ? 3'd4 : dl_trk >= 6'd30 ? 3'd3 : dl_trk >= 6'd20 ? 3'd2 : dl_trk >= 6'd10 ? 3'd1 : 3'd0;
+wire [5:0] dl_unit = dl_trk - {dl_tens, 3'b000} - {dl_tens, 1'b0};
+wire [9:0] dl_x = dot - x0 - 10'd337;                       // 32 of border, 320 less the box's 15
+wire [8:0] dl_y = ln - y0 - (cfg[1] ? 9'd212 : 9'd227);     // 20 or 35 of border, 200 less 8
+wire       dl_box  = cfg[31] && (d_led || d_motor) && dl_x < 10'd14 && dl_y < 9'd7;
+wire [3:0] dl_ix = dl_x[3:0] - 4'd1;                        // 0-11 inside the box (15: its edge)
+wire [2:0] dl_iy = dl_y[2:0] - 3'd1;                        // 0-4 (7: its edge)
+wire       dl_in   = dl_ix < 4'd12 && dl_iy < 3'd5;
+wire       dl_lamp = dl_in && dl_ix < 4'd3 && d_led;
+wire [14:0] dl_t = digit3x5({1'b0, dl_tens}), dl_u = digit3x5(dl_unit[3:0]);
+wire [3:0] dl_row = {dl_iy, 1'b0} + dl_iy;                   // 3 bits a row
+wire       dl_ink  = dl_in && ((dl_ix >= 4'd5 && dl_ix < 4'd8 && dl_tens != 0 && dl_t[4'd14 - dl_row - (dl_ix - 4'd5)]) ||
+                               (dl_ix >= 4'd9 && dl_u[4'd14 - dl_row - (dl_ix - 4'd9)]));
 reg        r_hbl = 1, r_vbl = 1, r_hs = 0, r_vs = 0, r_ce = 0;
 reg  [5:0] r_r = 0, r_g = 0, r_b = 0;
 always @(posedge clk_sys) begin
 	r_ce <= (pc == 2'd1) && !paused;
 	if (pc == 2'd1) begin
 		r_r <= c_r[7:2]; r_g <= c_g[7:2]; r_b <= c_b[7:2];
+		if (dl_box) begin
+			r_r <= dl_lamp ? (d_modified ? 6'd63 : 6'd8) : {6{dl_ink}};
+			r_g <= dl_lamp ? (d_modified ? 6'd8 : 6'd63) : {6{dl_ink}};
+			r_b <= dl_lamp ? 6'd8 : {6{dl_ink}};
+		end
 		r_hbl <= !(dot >= x0 && dot < x0 + 10'd384);
 		// (the vertical blanking changes in the horizontal one)
 		if (dot == 10'd4) r_vbl <= !(ln >= y0 && ln < y0 + yn);

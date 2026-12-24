@@ -2,7 +2,11 @@
 
 A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.3 was built in Vivado 2026.2 on 24 Dec 2026: timing met (worst slack +0.197 ns), 11,237 LUTs (54 %), 24.5 block RAM tiles, 24 DSPs, DRC with no errors; corever reads 0.03.00. It is on the Next's SD card (E:\\machines\\nextc64). Not yet tried on a Next.** (0.2 stopped in Vivado at once: a `default_nettype none in sid_dac.sv.) The Next already has an official C64 core; this one is from MiSTer's (MiSTer-devel/C64_MiSTer ba3d793, 18 Dec 2026), and is installed in \machines\nextc64 so as not to touch another's folder.
 
-## 0.5 (24 Dec 2026, not yet built): the 1541, with D64 and G64 disks
+## 0.6 (24 Dec 2026, not yet built): the drive's light and track on the screen
+- next/c64next_core.sv: a 14 x 7 box in the bottom right corner of the C64's 320 x 200 (inside the border, so it shows with the border hidden), drawn into the C64's pixels before the scaler while the drive's light or motor is on: the light (green, red when the track under the head has been written) and the track number in 3 x 5 digits. core_cfg[31]; Machine page "Drive light" (on by default, drive_light in the settings).
+Checked: sim/system (the whole core loading from the test disk: the box sits one pixel inside the screen's corner with a green light and "17", the file's track); sim/menu (the Machine page's line); tools/elab_check.py, no errors. The red (written) light and NTSC's position were not looked at.
+
+## 0.5 (24 Dec 2026, not built on its own): the 1541, with D64 and G64 disks
 - rtl/c1541: MiSTer's drive (c1541_logic, c1541_direct_gcr, its 6522), one drive, device 8. Nothing of it is in block RAM but its 2 KB of RAM and a table (1.5 tiles): its ROM is read from the SRAM (0x018000, each 1 MHz cycle) and so is the disk, which lies there whole as the bits are on the surface, 8 KB for each of 84 half tracks from 0x020000 (a G64's track: two bytes of length, then the GCR bytes). The head reads a byte from the SRAM as it comes round and writes a changed byte back. The drive has the first call on the SRAM's free half (c64_machine's drv_*), the control CPU the second. No parallel cable yet (ext_en and its 8 KB of RAM are out).
 - fw/d64.c: a D64's sectors written out as GCR tracks when the disk is put in (about 250,000 bytes; 2.1 s in the whole-core simulation), a G64's tracks copied as they are. When the drive has written a track and gone back to reading for half a second (or the head or motor moves on), core_status3's count goes up and the firmware puts that track back: a D64's sectors are read out of the bits (sync, header, data, checksums) and written to the file, a G64's bytes go back where they came from. The file stays open; f_sync after each track.
 - The drive's ROM is found in /c64/system by its contents like the others (16 KB that isn't BASIC and KERNAL, or 32 KB; its reset vector in its own ROM). No ROM, no drive (core_cfg[30]).
@@ -77,8 +81,8 @@ On a Next, nothing. Joysticks, mouse, turbo, the second SID's sound, the 8580, R
 - cpu_6510, fpga64_rgbcolor, spram, T65 and the SID files: written so that ghdl, Verilator, Yosys and Vivado take them; no change in what they do is intended.  (0.3) The SID's DAC weights and tables are constants (they were variables set only by an initial block, which Vivado may leave undriven); the new sid_dac was compared with the old one for every input.
 
 ## Next steps
-1. Tyke builds 0.5 (build_all_0.5.bat) and tries it on the Next (with a 1541 ROM in \c64\system for the drive).
-2. The drive's track and light on the screen; the parallel cable for DolphinDOS and SpeedDOS (32 KB ROMs load already).
+1. Tyke builds 0.6 (build_all_0.6.bat) and tries it on the Next (with a 1541 ROM in \c64\system for the drive).
+2. Cartridges, then tapes; the parallel cable for DolphinDOS and SpeedDOS (32 KB ROMs load already).
 3. Cartridges, REU and GeoRAM; tape; fast loading; OPL2 and DigiMax; paddles; the SID filter's settings.
 4. Save states, last, if there is room.
 

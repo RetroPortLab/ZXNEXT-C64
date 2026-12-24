@@ -1,8 +1,12 @@
-# NEXTC64 0.5
+# NEXTC64 0.6
 
 A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Retro Port Lab).
 
 **An early version.** It loads programs (.prg) and disks (.d64 and .g64) from the SD card. Cartridges and tapes are still to come.
+
+## New in 0.6
+
+- The drive's light and the track it is on show in the bottom right corner of the picture while the drive is working (green; red when it has written). It can be turned off on the Machine page.
 
 ## New in 0.5
 
@@ -25,7 +29,7 @@ A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Re
 - **Disk**: Enter chooses a .d64 or .g64 disk and puts it in the drive (device 8). Left takes it out. To change disks in the middle of a game, choose the next one and go back to the game with Esc. A disk file marked read-only on the SD card is write-protected.
 - **Load and run the disk**: restarts the C64, types `LOAD"*",8,1` for you and then `RUN`. Or type your own commands: `LOAD"$",8` and `LIST` show what is on a disk.
 - **Reset the C64**. The Next's Reset button does the same; held for two seconds it goes back to the Next.
-- **Machine**: the ROM set, PAL or NTSC, the VIC-II and CIA types, turbo, a 1351 mouse (a PS/2 mouse), pause with the menu, and Start last game (the program or disk you ran last). The disk that was in the drive is put back each time the core starts.
+- **Machine**: the ROM set, PAL or NTSC, the VIC-II and CIA types, turbo, a 1351 mouse (a PS/2 mouse), the drive light on the screen, pause with the menu, and Start last game (the program or disk you ran last). The disk that was in the drive is put back each time the core starts.
 - **Controls**: Mega Drive pads or Atari sticks, which port of the Next is player 1, whether player 1 is the C64's joystick 1 or 2, and which pad button does what (choose a job, then press the button).
 - **Keyboard**: keys that work as a joystick, and how the symbol keys are read.
 - **Picture**: HDMI at 720p, 576p (PAL) or 480p, the shape, border, colours, scanlines, a CRT mask (stripes or dots) and position, and what the VGA connector gives.

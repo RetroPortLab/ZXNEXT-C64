@@ -29,6 +29,7 @@ static int home_card;            // the card with /c64: the default drive
 // ------------------------------------------------------------ settings
 static char prog[PATH_LEN];      // the program last loaded (a .prg)
 static char disk[PATH_LEN];      // the disk in the drive (a .d64 or .g64)
+static uint8_t drive_light = 1;  // the drive's light and track shown on the screen
 static uint8_t last_disk;        // the last thing started was the disk, not a program
 static char sysname[40];         // a folder of other ROMs in /c64/system (empty: the ones in /c64/system itself)
 static uint8_t ntsc;             // 0 PAL, 1 NTSC
@@ -93,7 +94,7 @@ static const struct { const char *key; uint8_t *v; uint8_t max; } cfg_num[] = {
 	{ "job_x", &job[4], JOBS - 1 }, { "job_a", &job[5], JOBS - 1 }, { "job_start", &job[6], JOBS - 1 }, { "job_mode", &job[7], JOBS - 1 },
 	{ "aspect43", &aspect43, 1 }, { "scanlines", &scanlines, 3 }, { "crt_mask", &crt_mask, 2 }, { "composite_blend", &cblend, 1 },
 	{ "lowpass", &lowpass, 2 }, { "hdmi_audio", &hdmi_audio, 1 }, { "autoload", &autoload, 1 },
-	{ "last_was_disk", &last_disk, 1 },
+	{ "last_was_disk", &last_disk, 1 }, { "drive_light", &drive_light, 1 },
 	{ "keys_by_character", &kb_chars, 1 }, { "pc_keyboard_us", &kb_pc_us, 1 },
 };
 #define CFG_NUMS (sizeof(cfg_num) / sizeof(cfg_num[0]))
@@ -214,6 +215,7 @@ static void core_write(void)
 	if (p1port1)     c |= CC_P1PORT1;
 	if (border)      c |= CC_BORDER;
 	if (roms & HAVE_DRIVE) c |= CC_DRIVE;
+	if (drive_light) c |= CC_DRVLIGHT;
 	if (pause_menu && osd_visible() && running) c |= CC_PAUSE;
 	joyoff_set = osd_visible() || input_pads_held();
 	if (joyoff_set) c |= CC_JOYOFF;
@@ -666,7 +668,7 @@ static int kjobs(void) { return kwho == 2 ? 2 : 6; }
 static int kidx(int a) { return kwho == 2 ? KM_CON + 1 + a : kwho * 6 + a; }
 
 enum { MI_PROG, MI_DISK, MI_DISKRUN, MI_RESET, MI_MACH, MI_CTRL, MI_KEYS, MI_VIDEO, MI_SOUND, MI_EXIT, MAIN_ITEMS };
-enum { HI_SYS, HI_TV, HI_VIC, HI_CIA, HI_TURBO, HI_TSPEED, HI_MOUSE, HI_RUN, HI_PAUSE, HI_AUTO, HI_BACK, MACH_ITEMS };
+enum { HI_SYS, HI_TV, HI_VIC, HI_CIA, HI_TURBO, HI_TSPEED, HI_MOUSE, HI_LIGHT, HI_RUN, HI_PAUSE, HI_AUTO, HI_BACK, MACH_ITEMS };
 enum { CI_MDPAD, CI_SWAP, CI_PORT, CI_JOB0, CI_DEFAULT = CI_JOB0 + 6, CI_BACK, CTRL_ITEMS };
 enum { VI_HDMI, VI_SHAPE, VI_BORDER, VI_PALETTE, VI_SCAN, VI_MASK, VI_CBLEND, VI_VGA, VI_HX, VI_HY, VI_RX, VI_RY, VI_BACK, VIDEO_ITEMS };
 enum { SI_SID1, SI_SID2AT, SI_SID2, SI_FILTER, SI_DIGI, SI_MONO, SI_LOWPASS, SI_AUDIO, SI_BACK, SOUND_ITEMS };
@@ -763,6 +765,7 @@ static void draw_menu(void)
 		osd_item(1 + HI_TURBO,  IC_CPU, "Turbo", turbo_names[turbo], menu_sel == HI_TURBO, 1);
 		osd_item(1 + HI_TSPEED, IC_CPU, "Turbo speed", tspeed_names[tspeed], menu_sel == HI_TSPEED, 1);
 		osd_item(1 + HI_MOUSE,  IC_JOYSTICK, "Mouse", mouse_names[mouse], menu_sel == HI_MOUSE, 1);
+		osd_item(1 + HI_LIGHT,  IC_FLOPPY, "Drive light", drive_light ? "on screen" : "off", menu_sel == HI_LIGHT, 1);
 		osd_item(1 + HI_RUN,    IC_FILE, "Run a program", autorun ? "when loaded" : "by hand", menu_sel == HI_RUN, 1);
 		osd_item(1 + HI_PAUSE,  IC_MACHINE, "Pause with the menu", pause_menu ? "on" : "off", menu_sel == HI_PAUSE, 1);
 		osd_item(1 + HI_AUTO,   IC_TRACK, "Start last game", autoload ? "on" : "off", menu_sel == HI_AUTO, 1);
@@ -989,6 +992,7 @@ static __attribute__((noinline)) void menu_key(int k)
 			case HI_TURBO:  turbo = step3(turbo, k); break;
 			case HI_TSPEED: tspeed = step3(tspeed, k); break;
 			case HI_MOUSE:  mouse = step3(mouse, k); break;
+			case HI_LIGHT:  drive_light = !drive_light; break;
 			case HI_RUN:    autorun = !autorun; break;
 			case HI_PAUSE:  pause_menu = !pause_menu; break;
 			case HI_AUTO:   autoload = !autoload; break;
