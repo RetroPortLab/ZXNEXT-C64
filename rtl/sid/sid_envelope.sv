@@ -18,7 +18,7 @@ localparam ST_DEC_SUS  = 2;
 
 reg  [1:0] state;
 
-logic [14:0] rates[16] = 
+localparam logic [14:0] rates[16] = 
 '{
       8,  //   2ms*1.0MHz/256 =     7.81
      31,  //   8ms*1.0MHz/256 =    31.25

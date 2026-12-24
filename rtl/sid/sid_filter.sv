@@ -63,7 +63,7 @@ function automatic signed [15:0] compress(input signed [15:0] x);
 	compress = (ax <= COMP_KNEE) ? x : x[15] ? -comp : comp;
 endfunction
 
-logic [10:0] _1_Q_lsl10_tbl[32] =
+localparam logic [10:0] _1_Q_lsl10_tbl[32] =
 '{
 	1448, 1324, 1219, 1129, 1052, 984, 925, 872, 826, 783, 745, 711, 679, 651, 624, 600,
 	1448, 1328, 1218, 1117, 1024, 939, 861, 790, 724, 664, 609, 558, 512, 470, 431, 395

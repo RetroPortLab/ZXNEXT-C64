@@ -1,4 +1,4 @@
-# NEXTC64 0.2
+# NEXTC64 0.3
 
 A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Retro Port Lab).
 

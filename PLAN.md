@@ -1,6 +1,6 @@
 # NEXTC64: plan and state (24 Dec 2026)
 
-A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.2 is the first version to build: the C64 with the Next's shell and menu, .prg programs from the SD card. Not yet built in Vivado, not tried on a Next.** The Next already has an official C64 core; this one is from MiSTer's (MiSTer-devel/C64_MiSTer ba3d793, 18 Dec 2026), and is installed in \machines\nextc64 so as not to touch another's folder.
+A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.3 is the first version to build (0.2 stopped in Vivado at once: a `default_nettype none in sid_dac.sv): the C64 with the Next's shell and menu, .prg programs from the SD card. Not yet built in Vivado, not tried on a Next.** The Next already has an official C64 core; this one is from MiSTer's (MiSTer-devel/C64_MiSTer ba3d793, 18 Dec 2026), and is installed in \machines\nextc64 so as not to touch another's folder.
 
 ## Tyke's choices (24 Dec 2026): everything offered
 - Loading: disks D64 and G64 (a 1541, written back), cartridges (CRT) and PRG, tapes (TAP, with a counter), a second drive and D81.
@@ -26,7 +26,7 @@ Yosys LUTs for the XC7A35T (20,800); Vivado has come out about 10 % lower on pas
 
 - Everything, with two drives that are each a 1541 or a 1581: about 27,500. 132 %.
 - **Decided (Tyke, 24 Dec): one core, without the second drive and D81.** About 19,300-19,600 (93-94 %) by these figures, 18,500 with the cartridge saving.
-- 0.2 as written: 12,800 LUTs (7,110 the C64, 3,770 the control CPU and I/O, 1,890 video): 61 %; about 24 block RAM tiles of 50.
+- 0.2 / 0.3 as written: 12,800 LUTs (7,110 the C64, 3,770 the control CPU and I/O, 1,890 video): 61 %; about 24 block RAM tiles of 50.
 - Save states are not in any of these figures and are not measured.
 
 ## Clocks: exact for both PAL and NTSC (next/clocks_c64.v)
@@ -51,10 +51,10 @@ On a Next, nothing. In Vivado: that the VHDL and Verilog join, timing. Joysticks
 
 ## Changes to MiSTer's files
 - fpga64_buslogic.vhd, fpga64_sid_iec.vhd: the ROMs taken out, rom_sel and cyc added; the PS/2 decoder replaced by the firmware's matrix (c64_matrix.vhd). c64_ports.vhd is a wrapper with std_logic_vector ports only.
-- cpu_6510, fpga64_rgbcolor, spram, T65 and the SID files: written so that ghdl, Verilator and Yosys take them; no change in what they do is intended.
+- cpu_6510, fpga64_rgbcolor, spram, T65 and the SID files: written so that ghdl, Verilator, Yosys and Vivado take them; no change in what they do is intended.  (0.3) The SID's DAC weights and tables are constants (they were variables set only by an initial block, which Vivado may leave undriven); the new sid_dac was compared with the old one for every input.
 
 ## Next steps
-1. Tyke builds 0.2 and tries it.
+1. Tyke tries 0.3 on the Next.
 2. The 1541 with D64, then G64, and the drive's track and light on the screen.
 3. Cartridges, REU and GeoRAM; tape; fast loading; OPL2 and DigiMax; paddles; the SID filter's settings.
 4. Save states, last, if there is room.

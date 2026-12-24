@@ -42,7 +42,6 @@
 // very accurately matched R and 2R resistors (2R/R = 2.00).
 // ----------------------------------------------------------------------------
 
-`default_nettype none
 
 module sid_dac #(
     parameter  BITS       = 12,
@@ -55,73 +54,64 @@ module sid_dac #(
     localparam SCALEBITS  = 4;
     localparam MSB        = BITS+SCALEBITS-1;
 
-    logic [MSB:0] bitval[BITS];
-
-    logic [MSB:0] bitsum[BITS];
-	 logic [BITS-1:0] bit1 = 1;
-
-	 generate 
-		 // Sum values for all set bits, adding 0.5 for rounding by truncation.
-		 /* verilator lint_off ALWCOMBORDER */
-		 genvar i;
-		 for (i = 0; i < BITS; i++) begin :init
-			  always_comb begin
-					bitsum[i] =
-						 (i == 0 ? bit1 << (SCALEBITS - 1) : bitsum[i-1]) +
-						 (vin[i] ? bitval[i] : 1'd0);
-			  end
-		 end
-		 /* verilator lint_on ALWCOMBORDER */
-	 endgenerate
-
-    always_comb begin
-        vout = bitsum[BITS-1][MSB-:BITS];
-    end
-
-    initial begin
-        if (_2R_DIV_R == 2.20 && TERM == 0 && SCALEBITS == 4) begin
-            case (BITS)
-              12: begin
-							//$readmemh("dac_6581_waveform.hex", bitval);
-							bitval[0]  = 'h21;
-							bitval[1]  = 'h30;
-							bitval[2]  = 'h55;
-							bitval[3]  = 'ha0;
-							bitval[4]  = 'h135;
-							bitval[5]  = 'h256;
-							bitval[6]  = 'h486;
-							bitval[7]  = 'h8c6;
-							bitval[8]  = 'h1102;
-							bitval[9]  = 'h20f8;
-							bitval[10] = 'h3fec;
-							bitval[11] = 'h7bed;
-						end
-               8: begin
-							//$readmemh("dac_6581_envelope.hex", bitval);
-							bitval[0]  = 'h1d;
-							bitval[1]  = 'h2a;
-							bitval[2]  = 'h4b;
-							bitval[3]  = 'h8d;
-							bitval[4]  = 'h110;
-							bitval[5]  = 'h20e;
-							bitval[6]  = 'h3fb;
-							bitval[7]  = 'h7b8;
-						end
-              11: begin
-							//$readmemh("dac_6581_cutoff.hex", bitval);
-							bitval[0]  = 'h20;
-							bitval[1]  = 'h2f;
-							bitval[2]  = 'h52;
-							bitval[3]  = 'h9c;
-							bitval[4]  = 'h12b;
-							bitval[5]  = 'h243;
-							bitval[6]  = 'h463;
-							bitval[7]  = 'h880;
-							bitval[8]  = 'h107b;
-							bitval[9]  = 'h1ff4;
-							bitval[10] = 'h3df3;
-						end
+    // NEXTC64: each bit's weight as a constant (MiSTer's file sets them in an
+    // initial block, which Vivado need not keep for something never written)
+    function automatic [15:0] weight(input integer b);
+        weight = 16'd0;
+        case (BITS)
+            8: case (b)
+                0: weight = 16'h1d;
+                1: weight = 16'h2a;
+                2: weight = 16'h4b;
+                3: weight = 16'h8d;
+                4: weight = 16'h110;
+                5: weight = 16'h20e;
+                6: weight = 16'h3fb;
+                7: weight = 16'h7b8;
+                default: weight = 16'd0;
             endcase
+            11: case (b)
+                0: weight = 16'h20;
+                1: weight = 16'h2f;
+                2: weight = 16'h52;
+                3: weight = 16'h9c;
+                4: weight = 16'h12b;
+                5: weight = 16'h243;
+                6: weight = 16'h463;
+                7: weight = 16'h880;
+                8: weight = 16'h107b;
+                9: weight = 16'h1ff4;
+                10: weight = 16'h3df3;
+                default: weight = 16'd0;
+            endcase
+            12: case (b)
+                0: weight = 16'h21;
+                1: weight = 16'h30;
+                2: weight = 16'h55;
+                3: weight = 16'ha0;
+                4: weight = 16'h135;
+                5: weight = 16'h256;
+                6: weight = 16'h486;
+                7: weight = 16'h8c6;
+                8: weight = 16'h1102;
+                9: weight = 16'h20f8;
+                10: weight = 16'h3fec;
+                11: weight = 16'h7bed;
+                default: weight = 16'd0;
+            endcase
+            default: weight = 16'd0;
+        endcase
+    endfunction
+
+    // the sum for all set bits, with 0.5 added for rounding by truncation
+    wire [MSB:0] bitsum [0:BITS];
+    assign bitsum[0] = 1 << (SCALEBITS - 1);
+    genvar i;
+    generate
+        for (i = 0; i < BITS; i = i + 1) begin : sums
+            localparam [15:0] W = weight(i);
+            assign bitsum[i+1] = bitsum[i] + (vin[i] ? W[MSB:0] : {(MSB+1){1'b0}});
         end
-    end
+    endgenerate
+    assign vout = bitsum[BITS][MSB -: BITS];
 endmodule
