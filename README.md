@@ -1,8 +1,12 @@
-# NEXTC64 0.7
+# NEXTC64 0.8
 
 A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Retro Port Lab).
 
-**An early version.** It loads programs (.prg), disks (.d64 and .g64) and cartridges (.crt) from the SD card. Tapes are still to come.
+**An early version.** It loads programs (.prg), disks (.d64 and .g64), cartridges (.crt) and tapes (.tap) from the SD card.
+
+## New in 0.8
+
+- Tapes. Put .tap files in `\c64\tapes`, choose one with **Tape** in the menu, and **Load and run the tape** starts it. Tapes of any length.
 
 ## New in 0.7
 
@@ -33,9 +37,11 @@ A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Re
 - **Program**: Enter chooses a .prg file. The C64 restarts, and the program is loaded and run. Right loads it again.
 - **Disk**: Enter chooses a .d64 or .g64 disk and puts it in the drive (device 8). Left takes it out. To change disks in the middle of a game, choose the next one and go back to the game with Esc. A disk file marked read-only on the SD card is write-protected.
 - **Load and run the disk**: restarts the C64, types `LOAD"*",8,1` for you and then `RUN`. Or type your own commands: `LOAD"$",8` and `LIST` show what is on a disk.
+- **Tape**: Enter chooses a .tap tape and puts it in the recorder at its start. Right presses PLAY or STOP, left rewinds. The line at the bottom shows how far the tape is. PLAY comes up by itself at the end of the tape.
+- **Load and run the tape**: restarts the C64, types `LOAD` and `RUN` for you and presses PLAY. The C64 waits a few seconds at FOUND, as a real one does; Space or the Commodore key skips the wait. For a game that loads more from the tape later, leave PLAY down, or press it from the menu when the game asks.
 - **Cartridge**: Enter chooses a .crt cartridge and restarts the C64 with it. Left takes it out. Right presses the cartridge's button (the freeze button of an Action Replay or Final Cartridge). The cartridge stays in, also the next time the core starts, until you take it out or start a program or a disk from the menu. What an EasyFlash cartridge saves is kept only until the core is left.
 - **Reset the C64**. The Next's Reset button does the same; held for two seconds it goes back to the Next.
-- **Machine**: the ROM set, PAL or NTSC, the VIC-II and CIA types, turbo, a 1351 mouse (a PS/2 mouse), the drive light on the screen, a GeoRAM, pause with the menu, and Start last game (the program or disk you ran last). The disk that was in the drive is put back each time the core starts.
+- **Machine**: the ROM set, PAL or NTSC, the VIC-II and CIA types, turbo, a 1351 mouse (a PS/2 mouse), the drive light on the screen, a GeoRAM, pause with the menu, and Start last game (the program, disk or tape you ran last). The disk that was in the drive is put back each time the core starts.
 - **Controls**: Mega Drive pads or Atari sticks, which port of the Next is player 1, whether player 1 is the C64's joystick 1 or 2, and which pad button does what (choose a job, then press the button).
 - **Keyboard**: keys that work as a joystick, and how the symbol keys are read.
 - **Picture**: HDMI at 720p, 576p (PAL) or 480p, the shape, border, colours, scanlines, a CRT mask (stripes or dots) and position, and what the VGA connector gives.
@@ -56,7 +62,7 @@ Settings are kept in `\c64\nextc64.cfg`.
 ## Credits
 
 - NEXTC64: Tyke (Retro Port Lab).
-- The C64: MiSTer's C64 core, from Peter Wendrich's FPGA64, with work by Sorgelig, Dar and others. Cartridges: L.C. Ashmore and Sorgelig. The 1541: Dar, Sorgelig, Mark McDougall and Robin Wünderlich, with Gideon Zweijtzer's 6522. 6510: T65 by Daniel Wallner and others. CIA: Rayne and slingshot. The SID's filter: from Dag Lem's reDIP-SID.
+- The C64: MiSTer's C64 core, from Peter Wendrich's FPGA64, with work by Sorgelig, Dar and others. Cartridges: L.C. Ashmore and Sorgelig. The tape player: Dar and Slingshot. The 1541: Dar, Sorgelig, Mark McDougall and Robin Wünderlich, with Gideon Zweijtzer's 6522. 6510: T65 by Daniel Wallner and others. CIA: Rayne and slingshot. The SID's filter: from Dag Lem's reDIP-SID.
 - Control processor: PicoRV32 by Claire Wolf. Files: FatFs by ChaN. HDMI: hdl-util's HDMI by Sameer Puri.
 - The picture on the cores screen: from a photo by Evan-Amos (public domain, Wikimedia Commons).
 

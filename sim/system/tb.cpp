@@ -62,6 +62,8 @@ int main(int argc,char**argv){
 		uint32_t cfg=t->d_cfg, post=t->d_post;
 		if((cfg^pcfg)&0x20000003){ printf("[%.3f s] core_cfg %08x (run %d cold %d) cfg9 %05x mask1 %02x mask2 %02x, SD blocks read %ld written %ld\n",clk/31500000.0,cfg,cfg&1,cfg>>19&1,(unsigned)t->d_cfg9,(unsigned)(t->d_cfg8>>24),(unsigned)(t->d_cfg5>>24),sd_rd,sd_wr); fflush(stdout); pcfg=cfg; if((cfg&1)&&runclk<0)runclk=clk; }
 		if(post!=ppost && post<0x80){ printf("[%.3f s] POST %02x\n",clk/31500000.0,post); fflush(stdout); } ppost=post;
+		if(getenv("TAPE")){ static FILE*tf=fopen("/tmp/sd/tape_put.bin","wb"),*pf=fopen("/tmp/sd/tape_pulses.txt","w"); static int lr=1; static long lt=0; if(t->d_tput_wr){fputc(t->d_tput,tf);fflush(tf);} if(lr&&!t->d_tread){fprintf(pf,"%ld\n",(clk-lt)/256);lt=clk;fflush(pf);} lr=t->d_tread; }
+		if(getenv("TAPE")){ {static unsigned lm=~0u; if(t->d_misc!=lm){lm=t->d_misc;printf("[%.3f s] misc %08x (paused %d restore %d button %d reset %d keys %d joy2 %02x joy1 %02x)\n",clk/31500000.0,lm,lm>>31,lm>>30&1,lm>>29&1,lm>>28&1,lm>>27&1,lm>>16&127,lm>>8&127);}} if(clk%15750000==0) printf("[%.1f s] tape: ran dry %d, motor %d, new/version/play %x, bytes handed over %d, SD blocks read %ld\n",clk/31500000.0,(int)(t->d_cfg9>>17&1),(int)(t->d_cfg9>>16&1),(int)(t->d_cfg9>>12&15),(int)(t->d_cfg9&4095)*16,sd_rd); fflush(stdout); }
 		if(runclk<0 && clk%15750000==0){ printf("[%.1f s] waiting: SD blocks read %ld written %ld, card lba %u\n",clk/31500000.0,sd_rd,sd_wr,card.lba); fflush(stdout); }
 		if(t->d_trap){ printf("control CPU trapped at %.3f s\n",clk/31500000.0); break; }
 		if(t->vs&&!pv){

@@ -2,7 +2,19 @@
 
 A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.3 was built in Vivado 2026.2 on 24 Dec 2026: timing met (worst slack +0.197 ns), 11,237 LUTs (54 %), 24.5 block RAM tiles, 24 DSPs, DRC with no errors; corever reads 0.03.00. It is on the Next's SD card (E:\\machines\\nextc64). Not yet tried on a Next.** (0.2 stopped in Vivado at once: a `default_nettype none in sid_dac.sv.) The Next already has an official C64 core; this one is from MiSTer's (MiSTer-devel/C64_MiSTer ba3d793, 18 Dec 2026), and is installed in \machines\nextc64 so as not to touch another's folder.
 
-## 0.7 (24 Dec 2026, not yet built): cartridges and a GeoRAM
+## 0.8 (24 Dec 2026, not yet built): tapes
+- rtl/c64/c1530.sv: MiSTer's tape player (Dar's, Slingshot's), with its FIFO made 4096 bytes of block RAM (it was Altera's scfifo, 64) and the room left brought out. .tap versions 0, 1 and 2. Nothing of the tape is in the SRAM: the firmware keeps the file open and hands bytes over as there is room (the size register with a byte, the mount register written with 3; core_status[28:16] is the room), up to 256 each millisecond, so a tape can be any length. 4096 bytes are at least 0.8 s of the fastest loaders, for when the firmware is busy.
+- core_cfg5: [2] PLAY, [4:3] the .tap's version, [5] a new tape. core_status: [29] the C64's motor, [30] the player ran dry.
+- Menu: Tape (the list opens in /c64/tapes; right PLAY or STOP, left rewind; the footer shows the percentage) and "Load and run the tape" (reset, LOAD and RUN typed into the keyboard buffer as SHIFT and RUN/STOP do, PLAY pressed). PLAY comes up when the tape has run out. The tape is put back at each start (at its beginning); Start last game runs it if it was last. Starting a tape takes a cartridge out.
+- Firmware RAM: 69.9 KB of 72 used, 3.8 KB left for the stack; the deepest path measured with -fstack-usage is about 1.3 KB. The next feature that needs RAM should give the firmware another block RAM or share d64.c's and crt.c's buffers.
+Checked (simulation; the tape is a small program written as the C64's SAVE writes it, by sim/tape/mktap.py):
+- sim/tape (the C64 and the player, fed as the firmware feeds it): LOAD finds TAPETEST, loads it and RUN prints its lines (also with the 1541 on the bus, and with the real SID); the player never short of a byte; SRAM rules broken 0.
+- sim/system: the whole core with the real firmware puts the tape named in the settings in, types LOAD and RUN and presses PLAY; the C64 shows FOUND TAPETEST (the run stops there: the C64's own wait at FOUND makes it long). The pulses the player made were compared with the .tap's bytes: all the same. 0 SRAM rule breaks.
+- sim/menu: the Tape lines, play, stop, rewind, a file that isn't a tape.
+- tools/elab_check.py: no errors. Yosys: the player 180 LUTs and one block RAM.
+Not checked: any real tape; turbo loaders; versions 0 and 2; a tape longer than the FIFO's refill can follow while the SD card is slow; anything in Vivado or on a Next.
+
+## 0.7 (24 Dec 2026, not built on its own): cartridges and a GeoRAM
 - rtl/c64/cartridge.v and am29f040.sv (MiSTer's, L.C. Ashmore's and Sorgelig's) in c64_machine's cartridge port, between the C64 and its memory as on MiSTer. Its addresses are turned into the SRAM's: ROM banks at 0x100000 (1 MB), a cartridge's own RAM at 0x0F0000 (64 KB), a GeoRAM at 0x200000 (2 MB). Its own accesses (I/O 1 and 2 at clock 16 of the 32, an EasyFlash's flash at clock 4) fall on the C64's SRAM clocks, so nothing else changed there. Types: 0, 1, 3, 4, 5, 7, 8, 9, 10, 13, 15, 17, 18, 19, 20, 21, 22, 28, 32, 33, 36, 43, 54, 57, 60, 83, 85, and 99 (GeoRAM).
 - Changes to MiSTer's files: declarations before use; the block-local registers that start with a value moved to the module (Verilator refuses them, Vivado may); the address block an always @* with blocking assignments (it was "always begin"); bank_no's one blocking assignment made non-blocking.
 - fw/crt.c reads the .crt (header, CHIP packets), puts each ROM in the SRAM on an 8 KB boundary and tells the core each bank through the size and mount registers (mount written with 1: the cartridge's type and lines; 2: a CHIP packet). The firmware refuses types the core hasn't got and files over 1 MB.
@@ -94,8 +106,8 @@ On a Next, nothing. Joysticks, mouse, turbo, the second SID's sound, the 8580, R
 - cpu_6510, fpga64_rgbcolor, spram, T65 and the SID files: written so that ghdl, Verilator, Yosys and Vivado take them; no change in what they do is intended.  (0.3) The SID's DAC weights and tables are constants (they were variables set only by an initial block, which Vivado may leave undriven); the new sid_dac was compared with the old one for every input.
 
 ## Next steps
-1. Tyke builds 0.7 (build_all_0.7.bat) and tries it on the Next (with a 1541 ROM in \c64\system for the drive).
-2. Tapes; the REU; the parallel cable for DolphinDOS and SpeedDOS (32 KB ROMs load already).
+1. Tyke builds 0.8 (build_all_0.8.bat) and tries it on the Next (with a 1541 ROM in \c64\system for the drive).
+2. The REU; the parallel cable for DolphinDOS and SpeedDOS (32 KB ROMs load already).
 3. Cartridges, REU and GeoRAM; tape; fast loading; OPL2 and DigiMax; paddles; the SID filter's settings.
 4. Save states, last, if there is room.
 

@@ -31,9 +31,10 @@ static int home_card;            // the card with /c64: the default drive
 static char prog[PATH_LEN];      // the program last loaded (a .prg)
 static char disk[PATH_LEN];      // the disk in the drive (a .d64 or .g64)
 static char cart[PATH_LEN];      // the cartridge in the port (a .crt)
+static char tape[PATH_LEN];      // the tape in the recorder (a .tap)
 static uint8_t georam;           // a 2 MB GeoRAM in the port when no cartridge is
 static uint8_t drive_light = 1;  // the drive's light and track shown on the screen
-static uint8_t last_disk;        // the last thing started was the disk, not a program
+static uint8_t last_disk;        // the last thing started: 0 a program, 1 the disk, 2 the tape
 static char sysname[40];         // a folder of other ROMs in /c64/system (empty: the ones in /c64/system itself)
 static uint8_t ntsc;             // 0 PAL, 1 NTSC
 static uint8_t vic;              // 0 656x, 1 856x, 2 early 856x
@@ -97,12 +98,12 @@ static const struct { const char *key; uint8_t *v; uint8_t max; } cfg_num[] = {
 	{ "job_x", &job[4], JOBS - 1 }, { "job_a", &job[5], JOBS - 1 }, { "job_start", &job[6], JOBS - 1 }, { "job_mode", &job[7], JOBS - 1 },
 	{ "aspect43", &aspect43, 1 }, { "scanlines", &scanlines, 3 }, { "crt_mask", &crt_mask, 2 }, { "composite_blend", &cblend, 1 },
 	{ "lowpass", &lowpass, 2 }, { "hdmi_audio", &hdmi_audio, 1 }, { "autoload", &autoload, 1 },
-	{ "last_was_disk", &last_disk, 1 }, { "drive_light", &drive_light, 1 }, { "georam", &georam, 1 },
+	{ "last_was_disk", &last_disk, 2 }, { "drive_light", &drive_light, 1 }, { "georam", &georam, 1 },
 	{ "keys_by_character", &kb_chars, 1 }, { "pc_keyboard_us", &kb_pc_us, 1 },
 };
 #define CFG_NUMS (sizeof(cfg_num) / sizeof(cfg_num[0]))
 static const struct { const char *key; char *v; uint16_t len; } cfg_str[] = {
-	{ "roms", sysname, sizeof(sysname) }, { "program", prog, PATH_LEN }, { "disk", disk, PATH_LEN }, { "cartridge", cart, PATH_LEN },
+	{ "roms", sysname, sizeof(sysname) }, { "program", prog, PATH_LEN }, { "disk", disk, PATH_LEN }, { "cartridge", cart, PATH_LEN }, { "tape", tape, PATH_LEN },
 };
 #define CFG_STRS (sizeof(cfg_str) / sizeof(cfg_str[0]))
 
@@ -377,6 +378,75 @@ static uint32_t pend_t;
 
 // The ROMs into the SRAM and the C64 switched on.  0: a ROM is missing
 // (status_msg says which).
+// ------------------------------------------------------------ the tape
+// The .tap file stays open and its bytes are handed to the core's player
+// (MiSTer's 1530) a few at a time, as its FIFO of 4096 has room: any length
+// of tape, and none of it in the SRAM.
+static FIL tfile;
+static uint8_t tape_in, tape_end;   // a tape is in the recorder; all of it has been handed over
+static uint32_t tape_size, tape_pos;   // (bytes read from the file)
+static uint8_t tbuf[256];
+static uint16_t tb_n, tb_i;
+
+static void tape_keys(int play) { c64_cfg5 = (c64_cfg5 & ~4) | (play ? 4 : 0); CORE_CFG5 = c64_cfg5; }
+static int tape_playing(void) { return (c64_cfg5 & 4) != 0; }
+// how far the tape is, in hundredths
+static int tape_percent(void)
+{
+	if (!tape_in || !tape_size) return 0;
+	uint32_t waiting = 4096 - ((CORE_STAT >> 16) & 0x1FFF) + (tb_n - tb_i);
+	uint32_t at = tape_pos > waiting ? tape_pos - waiting : 0;
+	return (int)(at / ((tape_size + 99) / 100));
+}
+
+// tape[] into the recorder, at its start, stopped.  0: it can't be (status_msg).
+static __attribute__((noinline)) int tape_insert(void)
+{
+	UINT n;
+	if (tape_in) f_close(&tfile);
+	tape_in = 0; tape_end = 0; tb_n = tb_i = 0; tape_pos = 0;
+	c64_cfg5 = (c64_cfg5 & ~0x3C) | 0x20; CORE_CFG5 = c64_cfg5;      // (the player emptied, PLAY up)
+	if (!tape[0]) { c64_cfg5 &= ~0x20; CORE_CFG5 = c64_cfg5; return 0; }
+	if (f_open(&tfile, tape, FA_READ) != FR_OK) { strlcpy_(status_msg, "Can't open the tape", sizeof(status_msg)); goto no; }
+	if (f_read(&tfile, tbuf, 20, &n) != FR_OK || n != 20 || memcmp(tbuf, "C64-TAPE-RAW", 12) || tbuf[12] > 2 || f_lseek(&tfile, 0) != FR_OK) {
+		f_close(&tfile);
+		strlcpy_(status_msg, "Not a C64 .tap tape", sizeof(status_msg));
+		goto no;
+	}
+	tape_size = f_size(&tfile);
+	c64_cfg5 = (c64_cfg5 & ~0x3C) | (tbuf[12] << 3); CORE_CFG5 = c64_cfg5;
+	tape_in = 1;
+	return 1;
+no:
+	c64_cfg5 &= ~0x20; CORE_CFG5 = c64_cfg5;
+	return 0;
+}
+
+// bytes for the player while it has room (at most 256 a call), and PLAY let
+// up when the tape has run out
+static void tape_poll(void)
+{
+	static uint32_t t;
+	if (!tape_in || millis() == t) return;
+	t = millis();
+	uint32_t room = (CORE_STAT >> 16) & 0x1FFF;
+	if (tape_end) { if (room == 4096 && tape_playing()) tape_keys(0); return; }
+	if (room > 256) room = 256;
+	while (room--) {
+		if (tb_i == tb_n) {
+			UINT n = 0;
+			if (tape_pos >= tape_size || f_read(&tfile, tbuf, sizeof(tbuf), &n) != FR_OK || !n) {
+				// (two more, so that the last real one is played)
+				IMG_SIZE = 0x40; IMG_MOUNT = 3; IMG_SIZE = 0x40; IMG_MOUNT = 3;
+				tape_end = 1;
+				return;
+			}
+			tape_pos += n; tb_n = n; tb_i = 0;
+		}
+		IMG_SIZE = tbuf[tb_i++]; IMG_MOUNT = 3;
+	}
+}
+
 // ------------------------------------------------------------ the cartridge
 // cart[] is put in the SRAM (fw/crt.c) when the C64 is next started, and
 // stays there over resets until another is chosen or it is taken out.
@@ -525,6 +595,19 @@ static int disk_run(void)
 // a line of the screen begins with these screen codes
 static const uint8_t sc_ready[6] = { 0x12, 0x05, 0x01, 0x04, 0x19, 0x2E };
 static const uint8_t sc_loading[7] = { 0x0C, 0x0F, 0x01, 0x04, 0x09, 0x0E, 0x07 };
+// The tape from where it is: the C64 is started, LOAD and RUN typed for it
+// when BASIC says READY. (as SHIFT and RUN/STOP do), and PLAY pressed.
+static int tape_run(void)
+{
+	if (!tape_in) return 0;
+	cart[0] = 0;                 // (a cartridge would start in its place)
+	tape_keys(0);
+	if (!c64_start()) return 0;
+	pend = 5; pend_t = millis();
+	last_disk = 2;
+	return 1;
+}
+
 static int line_is(int row, const uint8_t *t, int len)
 {
 	int n;
@@ -575,6 +658,14 @@ static void prog_poll(void)
 	static uint32_t t;
 	if (!pend || files_shown() || (int32_t)(millis() - t) < 0) return;
 	t = millis() + 50;
+	if (pend == 5) {
+		if (millis() - pend_t > 300 && (ready_seen() || millis() - pend_t > 6000)) {
+			c64_type("LOAD\rRUN\r", 9);
+			tape_keys(1);
+			pend = 0;
+		}
+		return;
+	}
 	if (pend == 3) {
 		// (the drive takes a second to be ready after a reset; LO"*",8,1 with a shifted O is LOAD)
 		if (millis() - pend_t > 1500 && (ready_seen() || millis() - pend_t > 6000)) {
@@ -658,8 +749,8 @@ static const char *drive_name(const char *n)
 	return b;
 }
 
-static uint8_t list_disks;       // the file list is for: 0 Program, 1 Disk, 2 Cartridge
-static int ext_ok(const char *name) { return list_disks == 2 ? ext_is(name, ".crt") : list_disks ? ext_is(name, ".d64") || ext_is(name, ".g64") : ext_is(name, ".prg"); }
+static uint8_t list_disks;       // the file list is for: 0 Program, 1 Disk, 2 Cartridge, 3 Tape
+static int ext_ok(const char *name) { return list_disks == 3 ? ext_is(name, ".tap") : list_disks == 2 ? ext_is(name, ".crt") : list_disks ? ext_is(name, ".d64") || ext_is(name, ".g64") : ext_is(name, ".prg"); }
 
 static void win_load(const char *key, int mode)
 {
@@ -706,7 +797,7 @@ static uint8_t klearn;           // a job waits for its key
 static int kjobs(void) { return kwho == 2 ? 2 : 6; }
 static int kidx(int a) { return kwho == 2 ? KM_CON + 1 + a : kwho * 6 + a; }
 
-enum { MI_PROG, MI_DISK, MI_DISKRUN, MI_CART, MI_RESET, MI_MACH, MI_CTRL, MI_KEYS, MI_VIDEO, MI_SOUND, MI_EXIT, MAIN_ITEMS };
+enum { MI_PROG, MI_DISK, MI_DISKRUN, MI_TAPE, MI_TAPERUN, MI_CART, MI_RESET, MI_MACH, MI_CTRL, MI_KEYS, MI_VIDEO, MI_SOUND, MI_EXIT, MAIN_ITEMS };
 enum { HI_SYS, HI_TV, HI_VIC, HI_CIA, HI_TURBO, HI_TSPEED, HI_MOUSE, HI_LIGHT, HI_GEO, HI_RUN, HI_PAUSE, HI_AUTO, HI_BACK, MACH_ITEMS };
 enum { CI_MDPAD, CI_SWAP, CI_PORT, CI_JOB0, CI_DEFAULT = CI_JOB0 + 6, CI_BACK, CTRL_ITEMS };
 enum { VI_HDMI, VI_SHAPE, VI_BORDER, VI_PALETTE, VI_SCAN, VI_MASK, VI_CBLEND, VI_VGA, VI_HX, VI_HY, VI_RX, VI_RY, VI_BACK, VIDEO_ITEMS };
@@ -779,6 +870,10 @@ static void draw_menu(void)
 		osd_item(1 + MI_DISK,  IC_FLOPPY, "Disk", menu_sel == MI_DISK ? scrolled(dk, 18) : dk, menu_sel == MI_DISK, 0);
 		osd_item(1 + MI_DISKRUN, IC_FLOPPY, "Load and run the disk", 0, menu_sel == MI_DISKRUN, 0);
 		if (!disk_in && menu_sel != MI_DISKRUN) osd_style(1 + MI_DISKRUN, ST_DIM);
+		const char *tp = tape_in ? basename_(tape) : "none";
+		osd_item(1 + MI_TAPE,  IC_TRACK, "Tape", menu_sel == MI_TAPE ? scrolled(tp, 18) : tp, menu_sel == MI_TAPE, 0);
+		osd_item(1 + MI_TAPERUN, IC_TRACK, "Load and run the tape", 0, menu_sel == MI_TAPERUN, 0);
+		if (!tape_in && menu_sel != MI_TAPERUN) osd_style(1 + MI_TAPERUN, ST_DIM);
 		const char *ct = cart[0] ? basename_(cart) : georam ? "GeoRAM" : "none";
 		osd_item(1 + MI_CART,  IC_CHIPSET, "Cartridge", menu_sel == MI_CART ? scrolled(ct, 18) : ct, menu_sel == MI_CART, 0);
 		osd_item(1 + MI_RESET, IC_RESET, "Reset the C64", 0, menu_sel == MI_RESET, 0);
@@ -794,6 +889,12 @@ static void draw_menu(void)
 		else if (status_msg[0]) draw_footer(status_msg, 1);
 		else if (menu_sel == MI_PROG) draw_footer("Enter choose  \x1f again  \x1e none", 0);
 		else if (menu_sel == MI_DISK) draw_footer(disk_in ? disk_ro ? "Enter choose  \x1e take out (read only)" : "Enter choose  \x1e take it out" : "Enter choose a disk", 0);
+		else if (menu_sel == MI_TAPE) {
+			static char tf[34];
+			if (!tape_in) draw_footer("Enter choose a tape", 0);
+			else { snprintf_(tf, sizeof(tf), "%s %d%%  \x1f %s  \x1e rewind", tape_playing() ? "Playing" : "Stopped", tape_percent(), tape_playing() ? "stop" : "play"); draw_footer(tf, 0); }
+		}
+		else if (menu_sel == MI_TAPERUN) draw_footer("Enter: LOAD, RUN and PLAY", 0);
 		else if (menu_sel == MI_CART) draw_footer(cart[0] ? "Enter choose \x1f button \x1e out" : "Enter choose a cartridge", 0);
 		else if (menu_sel == MI_DISKRUN) draw_footer("Enter: LOAD\"*\",8,1 and RUN", 0);
 		else draw_footer("Enter select   Esc close", 0);
@@ -919,7 +1020,7 @@ static void draw_menu(void)
 		draw_footer(menu_sel == SI_BACK ? "Enter select   Esc back" : "\x1e \x1f change   Esc back", 0);
 	}
 	else {
-		draw_title(list_disks == 2 ? "Choose a cartridge" : list_disks ? "Choose a disk" : "Choose a program");
+		draw_title(list_disks == 3 ? "Choose a tape" : list_disks == 2 ? "Choose a cartridge" : list_disks ? "Choose a disk" : "Choose a program");
 		for (int i = 0; i < 13; i++) {
 			int n = menu_top + i;
 			if (i >= wn) break;
@@ -933,8 +1034,8 @@ static void draw_menu(void)
 		osd_print(1, v, 0);
 		osd_style(1, ST_DIM);
 		osd_rule(1);
-		if (!file_count) osd_item(3, 0, list_disks == 2 ? "No .crt cartridges here" : list_disks ? "No .d64 or .g64 disks here" : "No .prg files here", 0, 0, 0);
-		draw_footer(list_disks == 2 ? ".crt cartridges" : list_disks ? ".d64 and .g64 disks" : ".prg programs", 0);
+		if (!file_count) osd_item(3, 0, list_disks == 3 ? "No .tap tapes here" : list_disks == 2 ? "No .crt cartridges here" : list_disks ? "No .d64 or .g64 disks here" : "No .prg files here", 0, 0, 0);
+		draw_footer(list_disks == 3 ? ".tap tapes" : list_disks == 2 ? ".crt cartridges" : list_disks ? ".d64 and .g64 disks" : ".prg programs", 0);
 	}
 	osd_update();
 }
@@ -961,7 +1062,7 @@ static void menu_close(void)
 
 static void open_files(int disks)
 {
-	const char *was = disks == 2 ? cart : disks ? disk : prog;
+	const char *was = disks == 3 ? tape : disks == 2 ? cart : disks ? disk : prog;
 	menu_mode = M_FILES;
 	// (0.4) where the last program (0.5: or disk) came from, else where this
 	// list was left (/c64/programs, /c64/disks to start with); /c64 if that
@@ -970,7 +1071,7 @@ static void open_files(int disks)
 		strlcpy_(cur_dir, was, sizeof(cur_dir));
 		char *s = strrchr(cur_dir, '/'); if (s) *s = 0; else cur_dir[0] = 0;
 	}
-	else if (disks != list_disks) strcpy(cur_dir, disks == 2 ? "/c64/carts" : disks ? "/c64/disks" : "/c64/programs");
+	else if (disks != list_disks) strcpy(cur_dir, disks == 3 ? "/c64/tapes" : disks == 2 ? "/c64/carts" : disks ? "/c64/disks" : "/c64/programs");
 	list_disks = disks;
 	DIR d; if (f_opendir(&d, cur_dir[0] ? cur_dir : "/") != FR_OK) strcpy(cur_dir, "/c64"); else f_closedir(&d);
 	win_start(was[0] ? basename_(was) : 0);
@@ -1006,11 +1107,19 @@ static __attribute__((noinline)) void menu_key(int k)
 				else if (!(roms & HAVE_DRIVE) && running) strlcpy_(status_msg, "No 1541 ROM in /c64/system", sizeof(status_msg));
 				else open_files(1);
 				break;
+			case MI_TAPE:
+				if (k == MK_LEFT) { if (tape_in) tape_insert(); }                    // (back to its start, stopped)
+				else if (k == MK_RIGHT && tape_in) tape_keys(!tape_playing());
+				else open_files(3);
+				break;
+			case MI_TAPERUN:
+				if (k == MK_ENTER && tape_in) { draw_footer("Starting the C64...", 0); osd_update(); if (tape_run()) { cfg_save(); menu_close(); return; } }
+				break;
 			case MI_CART:
 				if (k == MK_LEFT) { if (cart[0]) { cart[0] = 0; c64_start(); cfg_save(); } }
 				else if (k == MK_RIGHT && cart[0]) {
 					// its freeze button, for a fifth of a second, back in the C64
-					c64_cart_button = 1; CORE_CFG5 = 2; btn_until = millis() + 200;
+					c64_cfg5 |= 2; CORE_CFG5 = c64_cfg5; btn_until = millis() + 200;
 					menu_close(); return;
 				}
 				else open_files(2);
@@ -1175,7 +1284,7 @@ static __attribute__((noinline)) void menu_key(int k)
 			if (menu_top + wn < file_count) { menu_top += wn; win_load(SLOTP(wn - 1), 0); menu_sel = menu_top; }
 			else if (file_count) menu_sel = file_count - 1;
 			break;
-		case MK_ESC: case MK_BACK: menu_mode = M_MAIN; menu_sel = list_disks == 2 ? MI_CART : list_disks ? MI_DISK : MI_PROG; break;
+		case MK_ESC: case MK_BACK: menu_mode = M_MAIN; menu_sel = list_disks == 3 ? MI_TAPE : list_disks == 2 ? MI_CART : list_disks ? MI_DISK : MI_PROG; break;
 		case MK_ENTER:
 			if (!file_count) break;
 			if (ISDIR(menu_sel)) {
@@ -1187,6 +1296,14 @@ static __attribute__((noinline)) void menu_key(int k)
 			else {
 				static char path[PATH_LEN];
 				snprintf_(path, sizeof(path), "%s/%s", cur_dir, FNAME(menu_sel));
+				if (list_disks == 3) {
+					// into the recorder at its start, and the menu goes to "Load and run the tape"
+					menu_mode = M_MAIN;
+					strlcpy_(tape, path, PATH_LEN);
+					if (tape_insert()) menu_sel = MI_TAPERUN; else { tape[0] = 0; menu_sel = MI_TAPE; }
+					cfg_save();
+					break;
+				}
 				if (list_disks == 2) {
 					// into the port, and the C64 starts with it
 					draw_footer("Loading...", 0); osd_update();
@@ -1332,15 +1449,17 @@ int main(void)
 	int ok = sd_mounted && c64_start();
 	if (ok && disk[0] && !disk_insert()) { disk[0] = 0; status_msg[0] = 0; }
 	// (a cartridge left in the port has started by itself)
-	int last = ok && !cart[0] && autoload && (last_disk ? disk_in : prog[0] != 0);
-	if (last) last = last_disk ? disk_run() : prog_start();
+	if (ok && tape[0] && !tape_insert()) { tape[0] = 0; status_msg[0] = 0; }
+	int last = ok && !cart[0] && autoload && (last_disk == 2 ? tape_in : last_disk ? disk_in : prog[0] != 0);
+	if (last) last = last_disk == 2 ? tape_run() : last_disk ? disk_run() : prog_start();
 	if (!ok || !(last || cart[0])) menu_open();
 	input_pads(1);
 	for (;;) {
 		input_poll();
 		prog_poll();
 		disk_poll();
-		if (c64_cart_button && (int32_t)(millis() - btn_until) >= 0) { c64_cart_button = 0; CORE_CFG5 = 0; }
+		if ((c64_cfg5 & 2) && (int32_t)(millis() - btn_until) >= 0) { c64_cfg5 &= ~2; CORE_CFG5 = c64_cfg5; }
+		tape_poll();
 		if ((osd_visible() || input_pads_held()) != joyoff_set) core_write();
 		POST = 0x80 | ((millis() >> 9) & 0x3F);
 		uint32_t mp;

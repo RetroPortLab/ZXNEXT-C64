@@ -77,7 +77,7 @@ static const struct { char c; uint8_t p; } chr[] = {
 static uint8_t shifts;                 // the PC's Shift keys held (bit 0 left, 1 right)
 static uint8_t locked;                 // SHIFT LOCK (Caps Lock turns it over)
 static uint8_t restore;
-uint8_t c64_cart_button;        // the cartridge's freeze button is down (fw/main.c)
+uint8_t c64_cfg5;               // core_cfg5's other bits: [1] the cartridge's button, [5:2] the tape (fw/main.c)
 // the keys held: the PC key, the C64 key, what it does with SHIFT (0 leaves
 // it as the PC's, 1 needs it, 2 needs it let go)
 static struct { uint16_t k; uint8_t p, sh; } held[8];
@@ -95,7 +95,7 @@ static void put(void)
 	}
 	CORE_CFG3 = m[0];
 	CORE_CFG4 = m[1];
-	CORE_CFG5 = restore | (c64_cart_button ? 2 : 0);
+	CORE_CFG5 = restore | c64_cfg5;
 }
 
 void c64_keys_clear(void)

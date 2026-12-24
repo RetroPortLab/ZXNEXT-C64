@@ -128,6 +128,8 @@ reg  [15:0] dl_q = 0;
 wire [10:0] ps2_key;
 wire [31:0] core_status, core_status2;
 wire  [3:0] img_mounted;
+wire        tape_read, tape_err, cass_motor;
+wire [12:0] tape_free;
 wire [31:0] img_size;
 wire        img_readonly;
 wire        c_data, c_clk, c_atn, d_data, d_clk, d_led, d_motor, d_modified;
@@ -221,12 +223,13 @@ next_keyb keyb (.clk(clk_sys), .row_n(keyb_row_n), .col_n(keyb_col_n), .matrix(k
 reg  [31:0] cfg = 0, cfg2 = 0, cfg3 = 0, cfg4 = 0, cfg6 = 0, cfg8 = 0;
 reg         k_restore = 0;
 reg         k_cart = 0;
+reg   [3:0] k_tape = 4'b1000;      // (the player starts as a new tape does)
 reg  [7:0] cart_id = 8'd255;
 reg        cart_exrom = 1, cart_game = 1, cart_loading = 0, cart_bank_wr = 0;
 reg [17:0] cart_bank = 0;
 always @(posedge clk_sys) begin
 	cfg <= core_cfg; cfg2 <= core_cfg2; cfg3 <= core_cfg3; cfg4 <= core_cfg4; cfg6 <= core_cfg6;
-	cfg8 <= core_cfg8; k_restore <= core_cfg5[0]; k_cart <= core_cfg5[1];
+	cfg8 <= core_cfg8; k_restore <= core_cfg5[0]; k_cart <= core_cfg5[1]; k_tape <= core_cfg5[5:2];
 end
 
 wire md_en = cfg[19];
@@ -366,7 +369,7 @@ c64_machine c64
 	.cart_id(cart_id), .cart_exrom(cart_exrom), .cart_game(cart_game), .cart_loading(cart_loading),
 	.cart_bank_wr(cart_bank_wr), .cart_bank_num(cart_bank[7:0]), .cart_bank_addr(cart_bank[15:8]), .cart_bank_hi(cart_bank[16]), .cart_bank_16k(cart_bank[17]),
 	.cart_button(k_cart),
-	.cass_motor(), .cass_write(), .cass_sense(1'b1), .cass_read(1'b1),
+	.cass_motor(cass_motor), .cass_write(), .cass_sense(~k_tape[0]), .cass_read(tape_read),
 	.host_req(h_req), .host_we(~dl_rd), .host_a(dl_addr), .host_d(dl_data), .host_be(2'b11), .host_q(h_q), .host_ack(h_ack),
 	.sram_a(sram_a), .sram_dout(sram_dout), .sram_drive(sram_dout_en), .sram_din(sram_din),
 	.sram_oe_n(sram_oe_n), .sram_we_n(sram_we_n), .sram_ub_n(sram_ub_n), .sram_lb_n(sram_lb_n)
@@ -489,9 +492,24 @@ always @(posedge clk_sys) begin
 	snd_div <= (snd_div == 10'd655) ? 10'd0 : snd_div + 1'd1;
 end
 
-assign core_status  = {16'd0, paused, 15'd0};
+assign core_status  = {1'b0, tape_err, ~cass_motor, tape_free, paused, 15'd0};
 assign core_status2 = {21'd0, locked_sys, vid_lines};
 assign core_status3 = {10'd0, d_modified, 1'b0, d_saved, d_saved_track, d_motor, d_led, d_track};
+
+// ------------------------------------------------------------ the tape
+// MiSTer's 1530 (Dar's and Slingshot's), fed with the .tap file's bytes by the
+// control CPU: the size register (0x27) with a byte, then the mount register
+// (0x26) written with 3, while core_status[28:16] (the FIFO's room) is not 0.
+// core_cfg5: [2] PLAY is down, [4:3] the .tap's version, [5] a new tape
+// (the FIFO emptied, the player back at the start).
+// core_status: [28:16] the room in the FIFO (4096: empty), [29] the C64's
+// tape motor is on, [30] the player wanted a byte that wasn't there yet.
+c1530 tape
+(
+	.clk32(clk_sys), .restart_tape(k_tape[3]), .wav_mode(1'b0), .tap_version(k_tape[2:1]),
+	.host_tap_in(img_size[7:0]), .host_tap_wrreq(img_mounted[3]), .tap_fifo_wrfull(), .tap_fifo_free(tape_free), .tap_fifo_error(tape_err),
+	.cass_sense(~k_tape[0]), .cass_read(tape_read), .cass_write(1'b1), .cass_motor(cass_motor), .cass_run()
+);
 
 // ------------------------------------------------------------ the cartridge
 // The control CPU has put the .crt file's ROMs in the SRAM (0x100000 on) and

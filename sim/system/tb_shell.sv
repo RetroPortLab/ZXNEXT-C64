@@ -1,8 +1,12 @@
 // the core at its pins: the SRAM as a chip (its data 10 ns after the address)
 module tb_shell(output [7:0] krow_n, input [6:0] kcol_n, input clk_sys, input reset, output sd_cs_n, output sd_sclk, output sd_mosi, input sd_miso, input ps2c, ps2d,
 	output [5:0] r, g, b, output ce, hbl, vbl, hs, vs, output [15:0] pcm, output reg [31:0] bad, output reg [31:0] bad2,
-	output [31:0] d_cfg, d_cfg5, d_cfg8, output [17:0] d_cfg9, output [7:0] d_post, output d_trap, d_osd, output [31:0] d_k3, d_k4);
-assign d_cfg = core.soc.core_cfg; assign d_cfg5 = core.soc.core_cfg5; assign d_cfg8 = core.soc.core_cfg8; assign d_cfg9 = 0; assign d_post = core.soc.post_code; assign d_trap = core.soc.trap; assign d_osd = core.soc.io_osd; assign d_k3 = core.soc.core_cfg3; assign d_k4 = core.soc.core_cfg4;
+	output [31:0] d_cfg, d_cfg5, d_cfg8, output [17:0] d_cfg9, output [7:0] d_post, output d_trap, d_osd, output [31:0] d_k3, d_k4, output [7:0] d_tput, output d_tput_wr, d_tread, output [31:0] d_misc);
+assign d_misc = {core.paused, core.k_restore, core.k_cart, core.core_reset, |core.keys, 3'd0, 1'b0, core.cp2[6:0], 1'b0, core.cp1[6:0], 8'd0};
+assign d_tput = core.img_size[7:0]; assign d_tput_wr = core.img_mounted[3]; assign d_tread = core.tape_read;
+assign d_cfg = core.soc.core_cfg; assign d_cfg5 = core.soc.core_cfg5; assign d_cfg8 = core.soc.core_cfg8; reg [15:0] tape_puts = 0; always @(posedge clk_sys) if (core.img_mounted[3]) tape_puts <= tape_puts + 1'd1;
+assign d_cfg9 = {core.tape_err, ~core.cass_motor, core.k_tape, tape_puts[15:4]};   // (the tape, for the bench's log)
+ assign d_post = core.soc.post_code; assign d_trap = core.soc.trap; assign d_osd = core.soc.io_osd; assign d_k3 = core.soc.core_cfg3; assign d_k4 = core.soc.core_cfg4;
 wire [20:0] a; wire [15:0] dout, den; wire oe_n, we_n, ub_n, lb_n;
 reg [15:0] mem [0:2097151] /*verilator public_flat_rw*/;
 // the chip, looked at on both edges of clk_sys (15 ns): a read's

@@ -31,7 +31,7 @@
 #define JOY_RAW     REG(0x1A)   // [5:0] joy L, [10:6] L: Z Y X A Start, [16:11] joy R, [21:17] R: Z Y X A Start, [22] L Mode, [23] R Mode
 #define VIDEO       REG(0x1B)   // [1:0] scanlines, [3] 4:3, [14] 720p
 #define CORE_CFG    REG(0x1C)
-#define CORE_STAT   REG(0x1D)   // [15] paused
+#define CORE_STAT   REG(0x1D)   // [15] paused, [28:16] room in the tape's FIFO, [29] the C64's tape motor, [30] the tape ran dry
 #define CORE_STAT2  REG(0x1E)   // [9:0] the console's lines a frame, [10] clk_sys locked
 #define SPI_CRC     REG(0x1F)   // read: [0] the last burst (data + its 2 CRC bytes) failed CRC16
 #define KEY         REG(0x20)   // [9] pressed, [8] E0, [7:0] PS/2 set 2 code
