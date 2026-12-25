@@ -8,8 +8,8 @@
 // Model 1541B
 //
 // NEXTC64 (Tyke / Retro Port Lab): the 6502 through c1541_cpu.vhd, the 2 KB
-// of RAM as one plain block RAM; the parallel cable and its 8 KB of RAM are
-// not in yet (ext_en was their switch).
+// of RAM as one plain block RAM, and (0.10) the parallel cable's 8 KB of RAM
+// at 8000 the same way.
 //
 module c1541_logic
 (
@@ -27,12 +27,19 @@ module c1541_logic
 	output       iec_clk_out,
 	output       iec_data_out,
 
+	input        ext_en,        // the parallel cable and its RAM are fitted (DolphinDOS, SpeedDOS)
 	output       rom_cs,
 	output[14:0] rom_addr,
 	input  [7:0] rom_data,
 
 	// drive-side interface
 	input  [1:0] ds,			   // device select
+	// parallel bus
+	input  [7:0] par_data_in,
+	input        par_stb_in,
+	output [7:0] par_data_out,
+	output       par_stb_out,
+
 	input  [7:0] din,			   // disk read data
 	output [7:0] dout,		   // disk write data
 	output       mode,		   // read/write
@@ -85,11 +92,14 @@ wire uc1_cs     = ls42 == 6;
 wire uc3_cs     = ls42 == 7;
 assign rom_cs   = cpu_a[15];
 
+wire        extram_cs = ext_en && (cpu_a[15:13] == 3'b100);
+reg   [7:0] extram_do;
 wire  [7:0] cpu_di =
 	!cpu_rw    ? cpu_do :
 	 ram_cs    ? ram_do :
 	 uc1_cs    ? uc1_do :
 	 uc3_cs    ? uc3_do :
+	 extram_cs ? extram_do :
 	 rom_cs    ? rom_data :
 	 8'hFF;
 
@@ -116,6 +126,14 @@ always @(posedge clk) begin
 	ram_do <= ram[cpu_a[10:0]];
 end
 
+reg  [7:0] extram[0:8191];
+always @(posedge clk) begin
+	if (ph2_r & ~cpu_rw & extram_cs) extram[cpu_a[12:0]] <= cpu_do;
+	extram_do <= extram[cpu_a[12:0]];
+end
+assign     par_stb_out  = uc1_ca2_o | ~uc1_ca2_oe;
+assign     par_data_out = uc1_pa_o  | ~uc1_pa_oe;
+
 // UC1 (VIA6522) signals
 
 assign     iec_data_out = ~(uc1_pb_o[1] | ~uc1_pb_oe[1]) & ~((uc1_pb_o[4] | ~uc1_pb_oe[4]) ^ ~iec_atn_in);
@@ -137,7 +155,7 @@ iecdrv_via6522 uc1
 
 	.port_a_o(uc1_pa_o),
 	.port_a_t(uc1_pa_oe),
-	.port_a_i({7'h7F,tr00_sense_n} & (uc1_pa_o  | ~uc1_pa_oe)),
+	.port_a_i((ext_en ? par_data_in : {7'h7F,tr00_sense_n}) & (uc1_pa_o  | ~uc1_pa_oe)),
 
 	.port_b_o(uc1_pb_o),
 	.port_b_t(uc1_pb_oe),
@@ -151,7 +169,7 @@ iecdrv_via6522 uc1
 
 	.cb1_o(uc1_cb1_o),
 	.cb1_t(uc1_cb1_oe),
-	.cb1_i(uc1_cb1_o | ~uc1_cb1_oe),
+	.cb1_i((ext_en ? par_stb_in : 1'b1) & (uc1_cb1_o | ~uc1_cb1_oe)),
 
 	.cb2_o(uc1_cb2_o),
 	.cb2_t(uc1_cb2_oe),

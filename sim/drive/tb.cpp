@@ -37,12 +37,14 @@ static bool ready(){int r=peek(0xD6);return r>0&&line(r-1).compare(0,6,"READY.")
 int main(int n,char**v){
   setvbuf(stdout,0,_IOLBF,0);std::string d=v[1];int ntsc=atoi(v[3]);int steps=n>5?atoi(v[5]):99;
   for(int i=0;i<32768;i++)ram[i]=(i&32)?0xFFFF:0;
-  load(d+"/std_C64.bin",0x10000);load(d+"/chargen.bin",0x14000);load(d+"/c1541.bin",0x18000);load(d+"/c1541.bin",0x1C000);
+  int par=getenv("DOLPHIN")!=0;   // DolphinDOS: its KERNAL, its 32 KB drive ROM, the parallel cable
+  if(par){load(d+"/dol_C64.bin",0x10000);load(d+"/chargen.bin",0x14000);load(d+"/c1541_dolphin.bin",0x18000);}
+  else{load(d+"/std_C64.bin",0x10000);load(d+"/chargen.bin",0x14000);load(d+"/c1541.bin",0x18000);load(d+"/c1541.bin",0x1C000);}
   {FILE*h=fopen(v[2],"rb");if(!h){printf("no disk\n");return 1;}int c;while((c=fgetc(h))!=EOF)file.push_back(c);fclose(h);}
   std::vector<uint8_t> orig=file;
   if(!disk_load(file.size())){printf("not a disk\n");return 1;}
   printf("disk in the SRAM (%s): track 1 %d bytes, 18 %d, 35 %d, half track 1 %d\n",disk_is_g64()?"G64":"D64",ram[0x20000>>1],ram[(0x20000+34*0x2000)>>1],ram[(0x20000+68*0x2000)>>1],ram[(0x20000+0x2000)>>1]);
-  auto*t=new Vtb_drive;t->reset=1;t->drive_reset=1;t->ntsc=ntsc;t->keys=0;t->present=1;
+  auto*t=new Vtb_drive;t->par=par;t->reset=1;t->drive_reset=1;t->ntsc=ntsc;t->keys=0;t->present=1;
   long c=0,bad=0;int f=0,vs=0,step=0,wait=0;uint32_t pa=0;uint16_t pd=0;int saved=0,mintr=99,maxtr=0;long led_on=0;
   int fmax=getenv("FMAX")?atoi(getenv("FMAX")):4000;
   #define ST(o) o(c)o(bad)o(f)o(vs)o(step)o(wait)o(pa)o(pd)o(saved)o(mintr)o(maxtr)o(led_on)o(fwrites)

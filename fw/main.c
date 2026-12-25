@@ -34,6 +34,7 @@ static char cart[PATH_LEN];      // the cartridge in the port (a .crt)
 static char tape[PATH_LEN];      // the tape in the recorder (a .tap)
 static uint8_t georam;           // in the port when no cartridge is: 0 nothing, 1 a 2 MB GeoRAM, 2 a 512 KB REU, 3 a 2 MB REU
 static const char *const exp_names[4] = { "none", "GeoRAM 2 MB", "REU 512 KB", "REU 2 MB" };
+static uint8_t sid_curve, sid_tune, digimax;   // the 6581's filter: 0 usual, 1-3 other curves, 4 adjustable by sid_tune (0-7); a DigiMax: 1 at DE00, 2 at DF00
 static uint8_t drive_light = 1;  // the drive's light and track shown on the screen
 static uint8_t last_disk;        // the last thing started: 0 a program, 1 the disk, 2 the tape
 static char sysname[40];         // a folder of other ROMs in /c64/system (empty: the ones in /c64/system itself)
@@ -47,7 +48,7 @@ static uint8_t sid1, sid2;       // 0 6581, 1 8580
 static uint8_t sid2_at;          // the second SID: 0 none, 1 DE00, 2 D420, 3 D500, 4 DF00
 static uint8_t digifix = 1, sidfilter = 1;
 static uint8_t mono;
-static uint8_t mouse;            // a 1351: 0 none, 1 in control port 1, 2 in port 2
+static uint8_t mouse;            // the PS/2 mouse as: 0 nothing, 1 a 1351 in control port 1, 2 in port 2, 3 paddles in port 1, 4 in port 2
 static uint8_t autorun = 1;      // a program is started with RUN when it is loaded
 static uint8_t border = 1;       // the border shown round the picture
 static uint8_t pause_menu;       // the C64 stands still while the menu is open
@@ -91,7 +92,7 @@ static const struct { const char *key; uint8_t *v; uint8_t max; } cfg_num[] = {
 	{ "ntsc", &ntsc, 1 }, { "vic_ii", &vic, 2 }, { "palette", &palette, 7 }, { "cia_8521", &cia_new, 1 },
 	{ "turbo", &turbo, 2 }, { "turbo_speed", &tspeed, 2 }, { "sid_8580", &sid1, 1 }, { "second_sid_8580", &sid2, 1 },
 	{ "second_sid", &sid2_at, 4 }, { "digi_fix", &digifix, 1 }, { "sid_filter", &sidfilter, 1 }, { "mono", &mono, 1 },
-	{ "mouse", &mouse, 2 }, { "autorun", &autorun, 1 }, { "border", &border, 1 }, { "pause_with_menu", &pause_menu, 1 },
+	{ "mouse", &mouse, 4 }, { "autorun", &autorun, 1 }, { "border", &border, 1 }, { "pause_with_menu", &pause_menu, 1 },
 	{ "player1_port1", &p1port1, 1 },
 	{ "megadrive_pads", &mdpad, 1 }, { "swap_ports", &joyswap, 1 },
 	{ "hdmi_left_right", &pos[0], 100 }, { "hdmi_up_down", &pos[1], 100 }, { "rgb_left_right", &pos[2], 100 }, { "rgb_up_down", &pos[3], 100 },
@@ -99,7 +100,7 @@ static const struct { const char *key; uint8_t *v; uint8_t max; } cfg_num[] = {
 	{ "job_x", &job[4], JOBS - 1 }, { "job_a", &job[5], JOBS - 1 }, { "job_start", &job[6], JOBS - 1 }, { "job_mode", &job[7], JOBS - 1 },
 	{ "aspect43", &aspect43, 1 }, { "scanlines", &scanlines, 3 }, { "crt_mask", &crt_mask, 2 }, { "composite_blend", &cblend, 1 },
 	{ "lowpass", &lowpass, 2 }, { "hdmi_audio", &hdmi_audio, 1 }, { "autoload", &autoload, 1 },
-	{ "last_was_disk", &last_disk, 2 }, { "drive_light", &drive_light, 1 }, { "expansion", &georam, 3 },
+	{ "last_was_disk", &last_disk, 2 }, { "drive_light", &drive_light, 1 }, { "sid_curve", &sid_curve, 4 }, { "sid_tune", &sid_tune, 7 }, { "digimax", &digimax, 2 }, { "expansion", &georam, 3 },
 	{ "keys_by_character", &kb_chars, 1 }, { "pc_keyboard_us", &kb_pc_us, 1 },
 };
 #define CFG_NUMS (sizeof(cfg_num) / sizeof(cfg_num[0]))
@@ -202,14 +203,14 @@ static void set_video(void)
 }
 
 static int joyoff_set;           // the pads kept from the C64, as core_write last wrote it
-enum { HAVE_BASIC = 1, HAVE_KERNAL = 2, HAVE_CHAR = 4, HAVE_DRIVE = 8 };
+enum { HAVE_BASIC = 1, HAVE_KERNAL = 2, HAVE_CHAR = 4, HAVE_DRIVE = 8, HAVE_PAR = 16 };
 static uint8_t roms;             // what is in the SRAM
 
 static void core_write(void)
 {
 	uint32_t c = cfg_shadow & CC_RUN;
 	c |= CC_VIC(vic) | CC_PALETTE(palette) | CC_TURBO(turbo) | CC_TSPEED(tspeed) | CC_SID(sid1 | sid2 << 1) | CC_SID2(sid2_at)
-	   | CC_LOWPASS(lowpass) | CC_MOUSE(mouse);
+	   | CC_LOWPASS(lowpass) | CC_MOUSE(mouse < 3 ? mouse : 0);
 	if (ntsc)        c |= CC_NTSC;
 	if (cia_new)     c |= CC_CIA8521;
 	if (digifix)     c |= CC_DIGIFIX;
@@ -225,6 +226,11 @@ static void core_write(void)
 	joyoff_set = osd_visible() || input_pads_held();
 	if (joyoff_set) c |= CC_JOYOFF;
 	CORE_CFG = c;
+	// core_cfg5's settings: [9:8] the 6581's curve, [10] adjustable, [13:11] by this much, [15:14] a DigiMax,
+	// [18:17] paddles on the mouse, [19] the drive's parallel cable (it came with a 32 KB drive ROM)
+	c64_cfg5 = (c64_cfg5 & 0xFF) | (uint32_t)(sid_curve < 4 ? sid_curve : 0) << 8 | (uint32_t)(sid_curve == 4) << 10 | (uint32_t)sid_tune << 11
+	         | (uint32_t)digimax << 14 | (uint32_t)(mouse >= 3 ? mouse - 2 : 0) << 17 | (roms & HAVE_PAR ? 1u << 19 : 0);
+	c64_cfg5_write();
 	uint32_t m = 0;
 	for (int b = 0; b < 8; b++) m |= (uint32_t)(job[b] & 15) << (b * 4);
 	CORE_CFG2 = m;
@@ -315,13 +321,13 @@ static __attribute__((noinline)) void rom_dir(const char *dir)
 		if (f_open(&f, path, FA_READ) != FR_OK) continue;
 		if (sz == 0x1000) {
 			uint8_t b[2];
-			if (f_read(&f, b, 2, &n) == FR_OK && n == 2 && b[0] == 0x3C && b[1] == 0x66 && rom_copy(&f, 0, SRAM_CHAR, 0x1000)) roms |= HAVE_CHAR;
+			if (f_read(&f, b, 2, &n) == FR_OK && n == 2 && !(b[0] == 0xFF && b[1] == 0xFF) && rom_copy(&f, 0, SRAM_CHAR, 0x1000)) roms |= HAVE_CHAR;   // (any 4 KB: the usual set begins 3C 66, the Japanese one 00 1C)
 		}
 		else if (sz >= 0x4000 && rom_kind(&f, 0) != HAVE_BASIC && rom_kind(&f, 0x2000) != HAVE_BASIC) {
 			// the drive's: its reset vector is in its own ROM (a 16 KB one is put there twice)
 			uint8_t b[2];
 			if (f_lseek(&f, sz - 4) == FR_OK && f_read(&f, b, 2, &n) == FR_OK && n == 2 && b[1] >= (sz == 0x8000 ? 0x80 : 0xC0) && b[1] != 0xFF
-			    && rom_copy(&f, 0, SRAM_DRIVE + (sz == 0x8000 ? 0 : 0x2000), sz) && (sz == 0x8000 || rom_copy(&f, 0, SRAM_DRIVE, sz))) roms |= HAVE_DRIVE;
+			    && rom_copy(&f, 0, SRAM_DRIVE + (sz == 0x8000 ? 0 : 0x2000), sz) && (sz == 0x8000 || rom_copy(&f, 0, SRAM_DRIVE, sz))) roms = (roms & ~HAVE_PAR) | HAVE_DRIVE | (sz == 0x8000 ? HAVE_PAR : 0);   // (32 KB: DolphinDOS or SpeedDOS, with the parallel cable)
 		}
 		else for (uint32_t off = 0; off < sz; off += 0x2000) {
 			int k = rom_kind(&f, off);
@@ -805,7 +811,7 @@ enum { MI_PROG, MI_DISK, MI_DISKRUN, MI_TAPE, MI_TAPERUN, MI_CART, MI_RESET, MI_
 enum { HI_SYS, HI_TV, HI_VIC, HI_CIA, HI_TURBO, HI_TSPEED, HI_MOUSE, HI_LIGHT, HI_GEO, HI_RUN, HI_PAUSE, HI_AUTO, HI_BACK, MACH_ITEMS };
 enum { CI_MDPAD, CI_SWAP, CI_PORT, CI_JOB0, CI_DEFAULT = CI_JOB0 + 6, CI_BACK, CTRL_ITEMS };
 enum { VI_HDMI, VI_SHAPE, VI_BORDER, VI_PALETTE, VI_SCAN, VI_MASK, VI_CBLEND, VI_VGA, VI_HX, VI_HY, VI_RX, VI_RY, VI_BACK, VIDEO_ITEMS };
-enum { SI_SID1, SI_SID2AT, SI_SID2, SI_FILTER, SI_DIGI, SI_MONO, SI_LOWPASS, SI_AUDIO, SI_BACK, SOUND_ITEMS };
+enum { SI_SID1, SI_SID2AT, SI_SID2, SI_FILTER, SI_CURVE, SI_TUNE, SI_DIGI, SI_DMAX, SI_MONO, SI_LOWPASS, SI_AUDIO, SI_BACK, SOUND_ITEMS };
 static uint8_t mach_dirty;       // the Machine page changed something that needs the C64 started again
 
 static int scroll_t, scroll_on;
@@ -845,7 +851,7 @@ static const char *const pal_names[8] = { "Colodore", "Ultimate", "Pepto PAL", "
 static const char *const turbo_names[3] = { "off", "as a C128", "always" };
 static const char *const tspeed_names[3] = { "2x", "3x", "4x" };
 static const char *const sid2_names[5] = { "none", "at DE00", "at D420", "at D500", "at DF00" };
-static const char *const mouse_names[3] = { "none", "1351, port 1", "1351, port 2" };
+static const char *const mouse_names[5] = { "none", "1351, port 1", "1351, port 2", "paddles, port 1", "paddles, port 2" };
 static const char *const btn_names[8] = { "B", "C", "Z", "Y", "X", "A", "Start", "Mode" };
 static const char *const job_names[JOBS] = { "none", "Fire", "Up (jump)", "Pause", "Space", "Reset", "Second fire" };
 // the Controls page's jobs, in the order shown
@@ -1014,12 +1020,19 @@ static void draw_menu(void)
 		osd_item(1 + SI_SID2AT,  IC_AUDIO, "Second SID", sid2_names[sid2_at], menu_sel == SI_SID2AT, 1);
 		osd_item(1 + SI_SID2,    IC_AUDIO, "Its type", sid_names[sid2], menu_sel == SI_SID2, 1);
 		osd_item(1 + SI_FILTER,  IC_AUDIO, "SID filter", sidfilter ? "on" : "off", menu_sel == SI_FILTER, 1);
+		static const char *const cv_names[5] = { "usual", "curve 1", "curve 2", "curve 3", "adjustable" };
+		static const char *const dm_names[3] = { "none", "at DE00", "at DF00" };
+		char tn[4] = { '+', (char)('0' + sid_tune), 0, 0 };
+		osd_item(1 + SI_CURVE,   IC_AUDIO, "6581 filter", cv_names[sid_curve], menu_sel == SI_CURVE, 1);
+		osd_item(1 + SI_TUNE,    IC_AUDIO, "6581 filter tune", tn, menu_sel == SI_TUNE, 1);
+		if (sid_curve != 4 && menu_sel != SI_TUNE) osd_style(1 + SI_TUNE, ST_DIM);
+		osd_item(1 + SI_DMAX,    IC_AUDIO, "DigiMax", dm_names[digimax], menu_sel == SI_DMAX, 1);
 		osd_item(1 + SI_DIGI,    IC_AUDIO, "Loud 8580 samples", digifix ? "on" : "off", menu_sel == SI_DIGI, 1);
 		osd_item(1 + SI_MONO,    IC_AUDIO, "Output", mono ? "mono" : "stereo", menu_sel == SI_MONO, 1);
 		osd_item(1 + SI_LOWPASS, IC_AUDIO, "Low-pass filter", lp_names[lowpass], menu_sel == SI_LOWPASS, 1);
 		osd_item(1 + SI_AUDIO,   IC_AUDIO, "HDMI audio", hdmi_audio ? "on" : "off (DVI)", menu_sel == SI_AUDIO, 1);
 		osd_item(1 + SI_BACK,    IC_EXIT, "Back", 0, menu_sel == SI_BACK, 0);
-		osd_rule(1 + SI_DIGI); osd_rule(1 + SI_AUDIO);
+		osd_rule(1 + SI_DMAX); osd_rule(1 + SI_AUDIO);
 		if (!sid2_at) osd_style(1 + SI_SID2, menu_sel == SI_SID2 ? ST_SEL : ST_DIM);
 		draw_footer(menu_sel == SI_BACK ? "Enter select   Esc back" : "\x1e \x1f change   Esc back", 0);
 	}
@@ -1156,7 +1169,7 @@ static __attribute__((noinline)) void menu_key(int k)
 			case HI_CIA:    cia_new = !cia_new; break;
 			case HI_TURBO:  turbo = step3(turbo, k); break;
 			case HI_TSPEED: tspeed = step3(tspeed, k); break;
-			case HI_MOUSE:  mouse = step3(mouse, k); break;
+			case HI_MOUSE:  mouse = (mouse + (k == MK_LEFT ? 4 : 1)) % 5; break;
 			case HI_LIGHT:  drive_light = !drive_light; break;
 			case HI_GEO:    georam = (georam + (k == MK_LEFT ? 3 : 1)) & 3; cart_in = 0; mach_dirty = 1; break;
 			case HI_RUN:    autorun = !autorun; break;
@@ -1256,6 +1269,9 @@ static __attribute__((noinline)) void menu_key(int k)
 			case SI_SID2AT:  sid2_at = (sid2_at + (k == MK_LEFT ? 4 : 1)) % 5; break;
 			case SI_SID2:    sid2 = !sid2; break;
 			case SI_FILTER:  sidfilter = !sidfilter; break;
+			case SI_CURVE:   sid_curve = (sid_curve + (k == MK_LEFT ? 4 : 1)) % 5; break;
+			case SI_TUNE:    sid_tune = (sid_tune + (k == MK_LEFT ? 7 : 1)) & 7; break;
+			case SI_DMAX:    digimax = step3(digimax, k); break;
 			case SI_DIGI:    digifix = !digifix; break;
 			case SI_MONO:    mono = !mono; break;
 			case SI_LOWPASS: lowpass = step3(lowpass, k); break;

@@ -72,6 +72,16 @@ module c64_machine
 	input         cart_bank_hi,  //   at A000 or E000 (else 8000),
 	input         cart_bank_16k, //   16 KB long
 	input         cart_button,   // the freeze button
+	input   [1:0] digimax,       // a DigiMax (four 8-bit DACs): 0 none, 1 at DE00, 2 at DF00
+	output reg [8:0] dac_l = 0, dac_r = 0,
+	// the user port's parallel lines (the drive's parallel cable)
+	output  [7:0] user_pb_o,
+	input   [7:0] user_pb_i,
+	output        user_pc2_n,
+	input         user_flag2_n,
+	// the 6581's filter: [1:0], [3:2] each SID's curve (0 the usual one); an offset to its cutoff
+	input   [3:0] sid_cfg,
+	input  [12:0] sid_fc_off,
 	input   [1:0] reu_cfg,       // a REU in the port (with no cartridge): 0 none, 1 512 KB, 2 2 MB
 
 	// tape
@@ -132,10 +142,10 @@ c64_ports c64
 	.romL(romL), .romH(romH), .UMAXromH(umax_romh), .IOE(ioe), .IOF(iof),
 	.dma_req(dma_req), .dma_cycle(dma_cycle), .dma_addr(dma_addr), .dma_dout(dma_dout), .dma_din(dma_din), .dma_we(dma_we), .irq_ext_n(~reu_irq),
 	.joyA(joy_a), .joyB(joy_b), .pot1(pot1), .pot2(pot2), .pot3(pot3), .pot4(pot4),
-	.audio_l(audio_l), .audio_r(audio_r), .sid_filter(sid_filter), .sid_ver(sid_ver), .sid_mode(sid_mode), .sid_cfg(4'd0),
-	.sid_fc_off_l(13'd0), .sid_fc_off_r(13'd0), .sid_ld_clk(clk_sys), .sid_ld_addr(12'd0), .sid_ld_data(16'd0), .sid_ld_wr(1'b0),
+	.audio_l(audio_l), .audio_r(audio_r), .sid_filter(sid_filter), .sid_ver(sid_ver), .sid_mode(sid_mode), .sid_cfg(sid_cfg),
+	.sid_fc_off_l(sid_fc_off), .sid_fc_off_r(sid_fc_off), .sid_ld_clk(clk_sys), .sid_ld_addr(12'd0), .sid_ld_data(16'd0), .sid_ld_wr(1'b0),
 	.sid_digifix(sid_digifix),
-	.pb_i(8'hFF), .pb_o(), .pa2_i(1'b1), .pa2_o(), .pc2_n_o(), .flag2_n_i(1'b1), .sp2_i(1'b1), .sp2_o(), .sp1_i(1'b1), .sp1_o(),
+	.pb_i(user_pb_i), .pb_o(user_pb_o), .pa2_i(1'b1), .pa2_o(), .pc2_n_o(user_pc2_n), .flag2_n_i(user_flag2_n), .sp2_i(1'b1), .sp2_o(), .sp1_i(1'b1), .sp1_o(),
 	.cnt2_i(1'b1), .cnt2_o(), .cnt1_i(1'b1), .cnt1_o(),
 	.iec_data_o(iec_data_o), .iec_data_i(iec_data_i), .iec_clk_o(iec_clk_o), .iec_clk_i(iec_clk_i), .iec_atn_o(iec_atn_o),
 	.cass_motor(cass_motor), .cass_write(cass_write), .cass_sense(cass_sense), .cass_read(cass_read)
@@ -155,6 +165,26 @@ cartridge cartridge
 	.addr_in(ram_a), .data_in(ram_d), .data_out(cart_q),
 	.freeze_key(cart_button), .mod_key(1'b0), .nmi(cart_nmi), .nmi_ack(nmi_ack)
 );
+
+// the DigiMax (as MiSTer's: one, two or four channels, guessed from which have been written)
+reg  [7:0] dm[0:3];
+reg  [3:0] dm_act = 0;
+reg        dm_io_d = 0;
+wire       dm_io = (digimax[1] ? iof : ioe) & ram_we;
+always @(posedge clk_sys) begin
+	dm_io_d <= dm_io;
+	if (!digimax || reset) begin
+		dm[0] <= 0; dm[1] <= 0; dm[2] <= 0; dm[3] <= 0;
+		dm_act <= 0;
+	end
+	else if (dm_io & ~dm_io_d & ~ram_a[2]) begin
+		dm[ram_a[1:0]] <= ram_d;
+		if (ram_d != 0) dm_act[ram_a[1:0]] <= 1;
+	end
+	if (dm_act[3:1] == 0) begin dac_l <= {dm[0], 1'b0}; dac_r <= {dm[0], 1'b0}; end
+	else if (dm_act[3:2] == 0) begin dac_l <= {dm[1], 1'b0}; dac_r <= {dm[0], 1'b0}; end
+	else                    begin dac_l <= dm[1] + dm[2]; dac_r <= dm[0] + dm[3]; end
+end
 
 wire reu_oe = iof && |reu_cfg;
 reu reu

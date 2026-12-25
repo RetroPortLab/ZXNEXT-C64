@@ -146,7 +146,7 @@ wire soc_sd_cs_n, soc_sd_card, soc_flash;
 assign sd_cs_n  = soc_sd_cs_n |  soc_sd_card | soc_flash;
 assign sd_cs1_n = soc_sd_cs_n | ~soc_sd_card | soc_flash;
 
-localparam FW_WORDS = 18432;    // 72 KB, 18 block RAMs (fw_a.hex ... fw_r.hex)
+localparam FW_WORDS = 20480;    // 80 KB, 20 block RAMs (fw_a.hex ... fw_t.hex)
 host_soc #(
 	.RAM_WORDS(FW_WORDS),
 `ifdef SIM_FAST
@@ -223,6 +223,14 @@ next_keyb keyb (.clk(clk_sys), .row_n(keyb_row_n), .col_n(keyb_col_n), .matrix(k
 reg  [31:0] cfg = 0, cfg2 = 0, cfg3 = 0, cfg4 = 0, cfg6 = 0, cfg8 = 0;
 reg         k_restore = 0;
 reg         k_cart = 0;
+// core_cfg5's other settings (k5): [9:8] the 6581's filter curve, [10] its
+// cutoff adjustable by [13:11], [15:14] a DigiMax (1 at DE00, 2 at DF00),
+// [18:17] paddles on the mouse (1 in port 1, 2 in port 2), [19] the drive's
+// parallel cable (a 32 KB drive ROM: DolphinDOS, SpeedDOS)
+reg  [31:0] k5 = 0;
+wire  [8:0] dac_l, dac_r;
+wire  [7:0] u_pb_o, par_d;
+wire        u_pc2_n, par_s;
 reg   [1:0] k_reu = 0;             // core_cfg5[7:6]: a REU in the port: 1 512 KB, 2 2 MB
 reg   [3:0] k_tape = 4'b1000;      // (the player starts as a new tape does)
 reg  [7:0] cart_id = 8'd255;
@@ -230,7 +238,7 @@ reg        cart_exrom = 1, cart_game = 1, cart_loading = 0, cart_bank_wr = 0;
 reg [17:0] cart_bank = 0;
 always @(posedge clk_sys) begin
 	cfg <= core_cfg; cfg2 <= core_cfg2; cfg3 <= core_cfg3; cfg4 <= core_cfg4; cfg6 <= core_cfg6;
-	cfg8 <= core_cfg8; k_restore <= core_cfg5[0]; k_cart <= core_cfg5[1]; k_tape <= core_cfg5[5:2]; k_reu <= core_cfg5[7:6];
+	cfg8 <= core_cfg8; k_restore <= core_cfg5[0]; k_cart <= core_cfg5[1]; k_tape <= core_cfg5[5:2]; k_reu <= core_cfg5[7:6]; k5 <= core_cfg5;
 end
 
 wire md_en = cfg[19];
@@ -343,8 +351,22 @@ wire [1:0] m_b;             // {right, left}
 c1351 mouse (.clk_sys(clk_sys), .reset(core_reset), .ps2_mouse(cfg6[24:0]), .potX(m_x), .potY(m_y), .button(m_b));
 // (a 1351's left button is fire, its right one up)
 wire       ms1 = mouse_port == 2'd1, ms2 = mouse_port == 2'd2;
-wire [6:0] cp1 = (p1_port1 ? cj0 : cj1) | (ms1 ? {2'b00, m_b[0], 3'b000, m_b[1]} : 7'd0);
-wire [6:0] cp2 = (p1_port1 ? cj1 : cj0) | (ms2 ? {2'b00, m_b[0], 3'b000, m_b[1]} : 7'd0);
+// (0.10) paddles: the mouse moves a pair of them (left and right one, up and
+// down the other; 0 to 255 and no further), its buttons are their buttons
+reg  [7:0] pd_x = 8'd128, pd_y = 8'd128;
+reg        pd_t = 0;
+wire signed [9:0] pd_nx = $signed({2'b00, pd_x}) + $signed({cfg6[4], cfg6[4], cfg6[15:8]});
+wire signed [9:0] pd_ny = $signed({2'b00, pd_y}) - $signed({cfg6[5], cfg6[5], cfg6[23:16]});
+always @(posedge clk_sys) begin
+	pd_t <= cfg6[24];
+	if (pd_t != cfg6[24]) begin
+		pd_x <= pd_nx < 0 ? 8'd0 : pd_nx > 255 ? 8'd255 : pd_nx[7:0];
+		pd_y <= pd_ny < 0 ? 8'd0 : pd_ny > 255 ? 8'd255 : pd_ny[7:0];
+	end
+end
+wire       pd1 = k5[18:17] == 2'd1, pd2 = k5[18:17] == 2'd2;
+wire [6:0] cp1 = (p1_port1 ? cj0 : cj1) | (ms1 ? {2'b00, m_b[0], 3'b000, m_b[1]} : 7'd0) | (pd1 ? {3'b000, m_b[1], m_b[0], 2'b00} : 7'd0);
+wire [6:0] cp2 = (p1_port1 ? cj1 : cj0) | (ms2 ? {2'b00, m_b[0], 3'b000, m_b[1]} : 7'd0) | (pd2 ? {3'b000, m_b[1], m_b[0], 2'b00} : 7'd0);
 
 // the keyboard: the firmware's matrix, and SPACE from a pad (PA7, PB4)
 wire [63:0] keys = {cfg4, cfg3} | {3'd0, joy0[9] | joy1[9], 60'd0};
@@ -362,7 +384,7 @@ c64_machine c64
 	.vic_variant(cfg[3:2]), .palette(cfg[6:4]), .cia_new(cfg[7]), .turbo_mode(cfg[9:8]), .turbo_speed(cfg[11:10]),
 	.sid_ver(cfg[13:12]), .sid_mode(cfg[16:14]), .sid_digifix(cfg[17]), .sid_filter({2{cfg[18]}}),
 	.keys(keys), .restore(k_restore), .joy_a({2'b00, cp1[4:0]}), .joy_b({2'b00, cp2[4:0]}),
-	.pot1(ms1 ? m_x : {8{cp1[5]}}), .pot2(ms1 ? m_y : {8{cp1[6]}}), .pot3(ms2 ? m_x : {8{cp2[5]}}), .pot4(ms2 ? m_y : {8{cp2[6]}}),
+	.pot1(pd1 ? pd_x : ms1 ? m_x : {8{cp1[5]}}), .pot2(pd1 ? pd_y : ms1 ? m_y : {8{cp1[6]}}), .pot3(pd2 ? pd_x : ms2 ? m_x : {8{cp2[5]}}), .pot4(pd2 ? pd_y : ms2 ? m_y : {8{cp2[6]}}),
 	.hsync(hsync), .vsync(vsync), .r(c_r), .g(c_g), .b(c_b), .audio_l(sid_l), .audio_r(sid_r),
 	// (nothing on the serial bus or the cassette port yet)
 	.iec_data_o(c_data), .iec_clk_o(c_clk), .iec_atn_o(c_atn), .iec_data_i(d_data), .iec_clk_i(d_clk),
@@ -370,6 +392,9 @@ c64_machine c64
 	.cart_id(cart_id), .cart_exrom(cart_exrom), .cart_game(cart_game), .cart_loading(cart_loading),
 	.cart_bank_wr(cart_bank_wr), .cart_bank_num(cart_bank[7:0]), .cart_bank_addr(cart_bank[15:8]), .cart_bank_hi(cart_bank[16]), .cart_bank_16k(cart_bank[17]),
 	.cart_button(k_cart), .reu_cfg(k_reu),
+	.digimax(k5[15:14]), .dac_l(dac_l), .dac_r(dac_r),
+	.user_pb_o(u_pb_o), .user_pb_i(k5[19] ? par_d : 8'hFF), .user_pc2_n(u_pc2_n), .user_flag2_n(k5[19] ? par_s : 1'b1),
+	.sid_cfg({k5[9:8], k5[9:8]}), .sid_fc_off(k5[10] ? 13'h600 - {k5[13:11], 7'd0} : 13'd0),
 	.cass_motor(cass_motor), .cass_write(), .cass_sense(~k_tape[0]), .cass_read(tape_read),
 	.host_req(h_req), .host_we(~dl_rd), .host_a(dl_addr), .host_d(dl_data), .host_be(2'b11), .host_q(h_q), .host_ack(h_ack),
 	.sram_a(sram_a), .sram_dout(sram_dout), .sram_drive(sram_dout_en), .sram_din(sram_din),
@@ -475,7 +500,12 @@ assign vid_border = cfg[28];
 // Each SID's 18 bits, halved; what stands still taken away (a one-pole
 // high-pass at about 2 Hz, as the capacitor on a C64's sound output); to
 // signed 16 bits
-wire signed [17:0] sl = sid_l, sr = sid_r;
+// (0.10) the DigiMax's 9 bits added at MiSTer's level (a quarter of a SID's
+// full swing each DAC), held within 18 bits
+wire signed [18:0] xl = $signed({sid_l[17], sid_l}) + $signed({2'b00, dac_l, 8'd0});
+wire signed [18:0] xr = $signed({sid_r[17], sid_r}) + $signed({2'b00, dac_r, 8'd0});
+wire signed [17:0] sl = xl[18] != xl[17] ? {xl[18], {17{~xl[18]}}} : xl[17:0];
+wire signed [17:0] sr = xr[18] != xr[17] ? {xr[18], {17{~xr[18]}}} : xr[17:0];
 wire signed [17:0] sm = $signed({sl[17], sl[17:1]}) + $signed({sr[17], sr[17:1]});
 wire signed [15:0] h_l, h_r;
 hipass_c64 hpl (.clk(clk_sys), .ce(pcm_ce), .x(mono ? sm : sl), .y(h_l));
@@ -545,6 +575,7 @@ c1541_next drive
 (
 	.clk(clk_sys), .reset(drive_reset), .ntsc(cfg[1]), .pause(paused),
 	.mounted(d_mount), .present(d_present), .readonly(d_ro),
+	.ext_en(k5[19]), .par_data_i(u_pb_o), .par_stb_i(u_pc2_n), .par_data_o(par_d), .par_stb_o(par_s),
 	.iec_atn_i(c_atn), .iec_data_i(c_data), .iec_clk_i(c_clk), .iec_data_o(d_data), .iec_clk_o(d_clk),
 	.led(d_led), .motor(d_motor), .track(d_track), .modified(d_modified), .saved(d_saved), .saved_track(d_saved_track),
 	.mem_req(drv_req), .mem_we(drv_we), .mem_a(drv_a), .mem_d(drv_d), .mem_q(drv_q), .mem_ack(drv_ack)

@@ -16,8 +16,8 @@ int main(int n,char**v){
   for(int i=0;i<32768;i++)ram[i]=(i&32)?0xFFFF:0;             // as a C64's RAM comes up
   load(d+"/std_C64.bin",0x10000);load(d+"/chargen.bin",0x14000);
   std::map<char,int> k={{'a',10},{'b',28},{'c',20},{'d',18},{'e',14},{'f',21},{'g',26},{'h',29},{'i',33},{'j',34},{'k',37},{'l',42},{'m',36},{'n',39},{'o',38},{'p',41},{'q',62},{'r',17},{'s',13},{'t',22},{'u',30},{'v',31},{'w',9},{'x',23},{'y',25},{'z',12},{'0',35},{'1',56},{'2',59},{'3',8},{'4',11},{'5',16},{'6',19},{'7',24},{'8',27},{'9',32},{' ',60},{',',47},{'\r',1}};
-  auto*t=new Vc64_machine;t->reset=1;t->ntsc=ntsc;t->iec_data_i=t->iec_clk_i=1;t->cass_sense=t->cass_read=1;t->sid_digifix=1;t->sid_filter=3;t->joy_a=t->joy_b=0;
-  t->vic_variant=0;
+  auto*t=new Vc64_machine;t->user_pb_i=0xFF;t->user_flag2_n=1;t->reset=1;t->ntsc=ntsc;t->iec_data_i=t->iec_clk_i=1;t->cass_sense=t->cass_read=1;t->sid_digifix=1;t->sid_filter=3;t->joy_a=t->joy_b=0;
+  t->vic_variant=0;t->cart_id=255;t->cart_exrom=t->cart_game=1;      // no cartridge
   std::vector<uint8_t> pic(520*320*3);
   int x=0,y=0,f=0,ph=0,vs=0,ln=0;long lc=0,fc=0,lastl=0,lastf=0;std::map<long,int>lh;long c=0,lines=0;int typed=0,down=0;long bad=0,hreq=0,hok=0;uint16_t want=0;int pw=1;uint32_t pa=0;uint16_t pd=0;
   double smin=0,smax=0;

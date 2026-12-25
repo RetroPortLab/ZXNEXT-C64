@@ -1,5 +1,5 @@
-/* NEXTC64 control CPU: 72 KB block RAM at 0 */
-MEMORY { RAM (rwx) : ORIGIN = 0x00000000, LENGTH = 72K }   /* (18 block RAMs) */
+/* NEXTC64 control CPU: 80 KB block RAM at 0 */
+MEMORY { RAM (rwx) : ORIGIN = 0x00000000, LENGTH = 80K }   /* (20 block RAMs; 72K and 18 until 0.9) */
 SECTIONS {
 	.text : { KEEP(*start.o(.text.start)) *(.text*) *(.rodata*) *(.srodata*) } > RAM
 	.data : { *(.data*) *(.sdata*) } > RAM

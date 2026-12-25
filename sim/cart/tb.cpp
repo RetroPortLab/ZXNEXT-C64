@@ -35,11 +35,12 @@ int main(int n,char**v){
   for(int i=0;i<32768;i++)ram[i]=(i&32)?0xFFFF:0;
   load(d+"/std_C64.bin",0x10000);load(d+"/chargen.bin",0x14000);
   int reu=what=="reu1"?1:what=="reu2"?2:0;
-  if(what=="geo")crt_none(1);else if(what=="none"||reu)crt_none(0);
+  int dmx=what=="digimax";
+  if(what=="geo")crt_none(1);else if(what=="none"||reu||dmx)crt_none(0);
   else{FILE*h=fopen(v[2],"rb");if(!h){printf("no file\n");return 1;}int c;while((c=fgetc(h))!=EOF)file.push_back(c);fclose(h);
     int r=crt_load(file.size());printf("crt_load: %d (type %d), %zu writes to the core's registers\n",r,crt_type(),regs.size());if(r){crt_none(0);}}
-  auto*t=new Vc64_machine;t->reset=1;t->ntsc=0;t->iec_data_i=t->iec_clk_i=1;t->cass_sense=t->cass_read=1;t->sid_digifix=1;t->sid_filter=3;
-  t->cart_id=255;t->cart_exrom=t->cart_game=1;t->reu_cfg=reu;
+  auto*t=new Vc64_machine;t->user_pb_i=0xFF;t->user_flag2_n=1;t->reset=1;t->ntsc=0;t->iec_data_i=t->iec_clk_i=1;t->cass_sense=t->cass_read=1;t->sid_digifix=1;t->sid_filter=3;
+  t->cart_id=255;t->cart_exrom=t->cart_game=1;t->reu_cfg=reu;t->digimax=dmx?1:0;
   // for the REU: a routine at C000 that fills C100-C10F, stashes them at the REU's 012345 (1F2345 with 2 MB),
   // clears them, fetches them back, and keeps the REU's status at C200 and its address's top byte at C201
   static const uint8_t ml[]={
@@ -79,6 +80,11 @@ int main(int n,char**v){
         case 6: if(ready()){type("POKE57342,4\r");step++;wait=8;}break;
         case 7: if(ready()){type("?PEEK(56832)\r");step++;wait=8;}break;
         case 8: if(ready()){f=frames;}break; } }
+      if(dmx){ if(wait>0)wait--; else switch(step){
+        // POKE (P, shifted O) 56832,9: the DigiMax's first DAC
+        case 0: if(ready()){type("P\xCF""56832,9\r");step++;wait=8;}break;
+        case 1: if(ready()){printf("DigiMax after POKE 56832,9: left %d, right %d (18 and 18: one channel on both sides)\n",t->dac_l,t->dac_r);type("P\xCF""56833,7\r");step++;wait=8;}break;
+        case 2: if(ready()){printf("after POKE 56833,7: left %d, right %d (14 and 18: two channels)\n",t->dac_l,t->dac_r);f=frames;}break; } }
       if(reu){ if(wait>0)wait--; else switch(step){
         case 0: if(ready()){type("SYS49152\r");step++;wait=8;}break;
         case 1: if(ready()){f=frames;}break; } }

@@ -1,8 +1,16 @@
-# NEXTC64 0.9
+# NEXTC64 0.10
 
 A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Retro Port Lab).
 
 **An early version.** It loads programs (.prg), disks (.d64 and .g64), cartridges (.crt) and tapes (.tap) from the SD card.
+
+## New in 0.10
+
+- DolphinDOS and SpeedDOS with their parallel cable: put the KERNAL and the drive's 32 KB ROM in a folder of their own in `\c64\system` and choose it on the Machine page. The cable is there whenever the drive's ROM is a 32 KB one.
+- Paddles: the Machine page's **Mouse** line can make a PS/2 mouse a pair of paddles in port 1 or 2 (left and right turn one, up and down the other; the buttons are theirs).
+- A DigiMax sample player (Sound page), at DE00 or DF00.
+- The 6581's filter can be set (Sound page, **6581 filter**): three other curves, or one you tune yourself.
+- A Japanese C64's character ROM is now taken (in a folder with its KERNAL, as other ROM sets).
 
 ## New in 0.9
 
@@ -45,11 +53,11 @@ A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Re
 - **Load and run the tape**: restarts the C64, types `LOAD` and `RUN` for you and presses PLAY. The C64 waits a few seconds at FOUND, as a real one does; Space or the Commodore key skips the wait. For a game that loads more from the tape later, leave PLAY down, or press it from the menu when the game asks.
 - **Cartridge**: Enter chooses a .crt cartridge and restarts the C64 with it. Left takes it out. Right presses the cartridge's button (the freeze button of an Action Replay or Final Cartridge). The cartridge stays in, also the next time the core starts, until you take it out or start a program or a disk from the menu. What an EasyFlash cartridge saves is kept only until the core is left.
 - **Reset the C64**. The Next's Reset button does the same; held for two seconds it goes back to the Next.
-- **Machine**: the ROM set, PAL or NTSC, the VIC-II and CIA types, turbo, a 1351 mouse (a PS/2 mouse), the drive light on the screen, an expansion (a 2 MB GeoRAM, or a 512 KB or 2 MB REU, in the port when no cartridge is), pause with the menu, and Start last game (the program, disk or tape you ran last). The disk that was in the drive is put back each time the core starts.
+- **Machine**: the ROM set, PAL or NTSC, the VIC-II and CIA types, turbo, a 1351 mouse or paddles (a PS/2 mouse), the drive light on the screen, an expansion (a 2 MB GeoRAM, or a 512 KB or 2 MB REU, in the port when no cartridge is), pause with the menu, and Start last game (the program, disk or tape you ran last). The disk that was in the drive is put back each time the core starts.
 - **Controls**: Mega Drive pads or Atari sticks, which port of the Next is player 1, whether player 1 is the C64's joystick 1 or 2, and which pad button does what (choose a job, then press the button).
 - **Keyboard**: keys that work as a joystick, and how the symbol keys are read.
 - **Picture**: HDMI at 720p, 576p (PAL) or 480p, the shape, border, colours, scanlines, a CRT mask (stripes or dots) and position, and what the VGA connector gives.
-- **Sound**: 6581 or 8580 SID, a second SID, filters, stereo or mono.
+- **Sound**: 6581 or 8580 SID, a second SID, filters and the 6581's filter curve, a DigiMax, stereo or mono.
 
 **No picture?** Hold the Next's **NMI** button for a second: HDMI changes to the next of 720p, 576p and 480p. Do it again for the one after. The choice is remembered.
 

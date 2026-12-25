@@ -30,6 +30,13 @@ module c1541_next
 	input         present,
 	input         readonly,
 
+	// the parallel cable to the C64's user port (ext_en: it and its 8 KB of RAM are fitted)
+	input         ext_en,
+	input   [7:0] par_data_i,
+	input         par_stb_i,
+	output  [7:0] par_data_o,
+	output        par_stb_o,
+
 	input         iec_atn_i, iec_data_i, iec_clk_i,
 	output        iec_data_o, iec_clk_o,
 
@@ -127,6 +134,11 @@ wire        iec_data_d, iec_clk_d;
 
 assign iec_data_o = iec_data_d | reset_drv;
 assign iec_clk_o  = iec_clk_d  | reset_drv;
+wire        ext_on = ext_en & ~reset_drv;
+wire  [7:0] par_d;
+wire        par_s;
+assign par_data_o = ext_on ? par_d : 8'hFF;
+assign par_stb_o  = par_s | ~ext_on;
 assign led   = act & ~reset_drv;
 assign motor = mtr & ~reset_drv;
 
@@ -135,6 +147,7 @@ c1541_logic c1541_logic
 	.clk(clk), .reset(reset_drv), .ce(ce), .ph2_r(ph2_r), .ph2_f(ph2_f),
 	.iec_clk_in(iec_clk & iec_clk_o), .iec_data_in(iec_data & iec_data_o), .iec_atn_in(iec_atn),
 	.iec_clk_out(iec_clk_d), .iec_data_out(iec_data_d),
+	.ext_en(ext_on), .par_data_in(par_data_i), .par_stb_in(par_stb_i), .par_data_out(par_d), .par_stb_out(par_s),
 	.rom_cs(rom_cs), .rom_addr(rom_addr), .rom_data(rom_data),
 	.ds(2'd0), .din(gcr_do), .dout(gcr_di), .mode(mode), .stp(stp), .mtr(mtr), .freq(freq),
 	.sync_n(sync_n), .byte_n(byte_n), .wps_n(~wps_reg), .tr00_sense_n(|track), .act(act)

@@ -2,6 +2,24 @@
 
 A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.3 was built in Vivado 2026.2 on 24 Dec 2026: timing met (worst slack +0.197 ns), 11,237 LUTs (54 %), 24.5 block RAM tiles, 24 DSPs, DRC with no errors; corever reads 0.03.00. It is on the Next's SD card (E:\\machines\\nextc64). Not yet tried on a Next.** (0.2 stopped in Vivado at once: a `default_nettype none in sid_dac.sv.) The Next already has an official C64 core; this one is from MiSTer's (MiSTer-devel/C64_MiSTer ba3d793, 18 Dec 2026), and is installed in \machines\nextc64 so as not to touch another's folder.
 
+## 0.10 (24 Dec 2026, not yet built): parallel cable, DigiMax, paddles, SID filter settings
+- 1541: MiSTer's parallel port and its 8 KB of RAM at 8000 are back in c1541_logic (`ext_en`), joined to the C64's user port (PB, PC2, FLAG2) in the core. On when the drive's ROM is a 32 KB one (firmware HAVE_PAR, core_cfg5 [19]).
+- DigiMax in c64_machine (four DACs at DE00 or DF00; one, two or four channels by which have been written), mixed into the sound with the SIDs.
+- Paddles from the PS/2 mouse (core_cfg5 [18:17]); the Mouse setting has five values.
+- The reDIP SID's filter settings: core_cfg5 [9:8] curve, [10] adjustable by [13:11].
+- Any 4 KB file is the character ROM (the Japanese one does not begin 3C 66).
+- Firmware RAM 72 KB to 80 KB (20 block RAMs): the stack had 3.8 KB left. Firmware 59,464 bytes.
+- **Not done:** OPL2 (MiSTer's is a soft Z80 design wanting a faster clock and several block RAMs; NEXTDoom's OPL3 may suit better), save states (MiSTer's C64 has none), 1581/D81, RS232, real-time clock, 4 joysticks.
+
+Checked:
+- sim/drive with DolphinDOS's KERNAL and drive ROM and the cable on: LOAD"$",8 and LIST, load "*" and RUN pass (the bench stopped before its SAVE step: SAVE with DolphinDOS not checked). 0 SRAM rule breaks.
+- sim/cart: DigiMax from BASIC: one channel on both sides, then two channels left and right (a first version counted the channels wrongly; fixed). Cartridges (8K, Magic Desk, EasyFlash) as before.
+- sim (machine): the C64GS ROM shows its "COMMODORE 64 GAMES SYSTEM" screen; the Japanese KERNAL and character ROM start BASIC (white screen; it says 36863 BASIC BYTES FREE, not checked against a real one).
+- sim/system: the whole core with the real firmware puts the disk in, loads and runs it as before; 0 SRAM rule breaks.
+- sim/menu: the Sound page's new lines and the Mouse line's five values. tools/elab_check.py: no errors.
+- Not checked: paddles and the filter settings (wired, never exercised), the cable in NTSC.
+- Estimate: a few dozen LUTs more than 0.9 (about 15,400 to 15,900, 74 to 76 %); block RAM about 31 of 50 tiles (2 more for the firmware, 2 for the drive's RAM).
+
 ## 0.9 (24 Dec 2026, not yet built): the REU
 - rtl/c64/reu.v (MiSTer's, Alexey Melnikov's, unchanged) in c64_machine beside the cartridge: its registers at DF00 (io_ext), its DMA through the C64's dma_* ports, its interrupt on irq_ext_n. Its memory is the SRAM's 2 MB at 0x200000 (the GeoRAM's place: only one of them is in the port), read and written at clock 4 of the 32 while it has the bus. core_cfg5[7:6]: 1 512 KB, 2 2 MB (with MiSTer's default wrap at 512 KB). Set by the firmware only when no cartridge is in.
 - Machine page: "Expansion" (none, GeoRAM 2 MB, REU 512 KB, REU 2 MB) in place of 0.7's GeoRAM line; the setting is "expansion".
