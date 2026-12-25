@@ -13,6 +13,7 @@ Checked:
 - sim/system (the firmware in its 88 KB, before the folders were renamed): the disk run passes, 0 SRAM rule breaks. sim/menu: the lists open in /c64/PRG and /c64/D64.
 - Card reads for 300 lines down: 54,046 before, 3,743 now (14 times fewer).
 - Not checked: the jump by letter followed by scrolling (the harness has no letter keys); a real card's speed.
+- **0.14 built in Vivado 2026.2 on 25 Dec 2026** (Tyke asked for the build): timing met (WNS +0.217 ns, WHS +0.036 ns), 17,407 LUTs (84 %), 33 block RAM tiles, 31 DSPs; none of Synth 8-605, 8-85, 8-9926; release\ZXNEXT-C64 v0.14.zip; copied by build_all to the Next SD card in E: (core3.bit there has the build's size and time).
 
 ## 0.13 (25 Dec 2026, not yet built): OPL2, the clock, a tape counter on screen
 - Sound Expander: jotego's jtopl2 (rtl/jtopl, NEXTDOSVAULT's copy, GPL-3; it is an OPL2, which is what the C64's Sound Expander had) in c64_machine at DF40 (register), DF50 (data), DF60 (status). 3.58 MHz as a clock enable (7447 or 7168 / 65536 of clk_sys). core_cfg5 [16]; mixed into both sides with the SIDs. With it on, the REU does not answer at DF40-DF7F.
