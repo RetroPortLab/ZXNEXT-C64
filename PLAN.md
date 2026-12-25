@@ -9,6 +9,7 @@ A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.3 was
 Checked (sim/menu, the 300-file card image, its files now in /c64/PRG):
 - "ch" goes to the first Charlie, "br" bravo, "ju" juliet, "ya" Yankee, "mik" Mike; "zz" stays at the first zulu with "Find: z"; scrolling up from a found place shows the right lines. The scrolling test (lines, pages, random) passes again.
 - Not checked: the whole core (the change is in the menu only; sim/system not run again), a PS/2 keyboard's letters (the harness presses the Next's keys).
+- **0.15 built in Vivado 2026.2 on 25 Dec 2026** (Tyke asked for the build): timing met (WNS +0.217 ns), 17,407 LUTs (84 %), 33 block RAM tiles; none of Synth 8-605, 8-85, 8-9926; release\ZXNEXT-C64 v0.15.zip.
 
 ## 0.14 (25 Dec 2026, not yet built): the file list reads the folder far less often
 - The list kept only the 13 lines on the screen, and read the whole folder again for every line scrolled past the screen's edge. It now keeps 39 entries (WIN) and shows 13 of them (VIS, view_top); win_show() reads the folder again only when the lines wanted are not all held, keeping a screen's worth each side: once every 26 lines.
