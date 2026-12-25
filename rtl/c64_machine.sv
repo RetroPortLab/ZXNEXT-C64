@@ -35,6 +35,7 @@ module c64_machine
 	input         reset,
 	input         ntsc,
 	input         pause,
+	input  [20:0] rtc,           // (0.13) the CIAs' time of day at reset: [20] there is one, [19] PM, [18:14] hour, [13:7] minutes, [6:0] seconds (BCD)
 
 	// options
 	input   [1:0] vic_variant,   // 0 656x, 1 856x, 2 early 856x
@@ -72,6 +73,10 @@ module c64_machine
 	input         cart_bank_hi,  //   at A000 or E000 (else 8000),
 	input         cart_bank_16k, //   16 KB long
 	input         cart_button,   // the freeze button
+	// (0.13) a Sound Expander: an OPL2 (YM3812; jotego's jtopl2, as NEXTDOSVAULT's) at DF40 (register),
+	// DF50 (data) and DF60 (status, read)
+	input         opl_en,
+	output signed [15:0] opl_snd,
 	input   [1:0] digimax,       // a DigiMax (four 8-bit DACs): 0 none, 1 at DE00, 2 at DF00
 	output reg [8:0] dac_l = 0, dac_r = 0,
 	// the user port's parallel lines (the drive's parallel cable)
@@ -139,13 +144,13 @@ reg   [7:0] ram_q = 0;
 
 c64_ports c64
 (
-	.clk32(clk_sys), .reset_n(~reset), .pause(pause), .pause_out(),
+	.clk32(clk_sys), .reset_n(~reset), .pause(pause), .pause_out(), .rtc(rtc),
 	.keys(keys),
 	.ramAddr(ram_a), .ramDin(cart_q), .ramDout(ram_d), .ramCE(ram_ce), .ramWE(ram_we), .rom_sel(rom_sel), .cyc(cyc),
 	.io_cycle(), .ext_cycle(ext_cycle), .refresh(),
 	.cia_mode(cia_new), .turbo_mode(turbo_mode), .turbo_speed(turbo_speed),
 	.vic_variant(vic_variant), .ntscMode(ntsc), .hsync(hsync), .vsync(vsync), .palette(palette), .r(r), .g(g), .b(b),
-	.game(game), .exrom(exrom), .io_rom(io_rom), .io_ext(cart_oe | reu_oe), .io_data(cart_oe ? cart_io : reu_q), .irq_n(1'b1), .nmi_n(~(restore | cart_nmi)), .nmi_ack(nmi_ack),
+	.game(game), .exrom(exrom), .io_rom(io_rom), .io_ext(cart_oe | reu_oe | opl_oe), .io_data(cart_oe ? cart_io : opl_oe ? opl_q : reu_q), .irq_n(1'b1), .nmi_n(~(restore | cart_nmi)), .nmi_ack(nmi_ack),
 	.romL(romL), .romH(romH), .UMAXromH(umax_romh), .IOE(ioe), .IOF(iof),
 	.dma_req(dma_req), .dma_cycle(dma_cycle), .dma_addr(dma_addr), .dma_dout(dma_dout), .dma_din(dma_din), .dma_we(dma_we), .irq_ext_n(~reu_irq),
 	.joyA(joy_a), .joyB(joy_b), .pot1(pot1), .pot2(pot2), .pot3(pot3), .pot4(pot4),
@@ -173,6 +178,21 @@ cartridge cartridge
 	.freeze_key(cart_button), .mod_key(1'b0), .nmi(cart_nmi), .nmi_ack(nmi_ack)
 );
 
+// (0.13) the Sound Expander's OPL2.  Its clock is 3.58 MHz, as an enable:
+// 7447 / 65536 of 31.5 MHz (PAL), 7168 / 65536 of 32.727 MHz (NTSC).
+wire        opl_sel = opl_en & iof & (ram_a[7:6] == 2'b01);        // DF40-DF7F
+wire        opl_oe  = opl_sel & ~ram_we & (ram_a[5:4] == 2'b10);   // DF60: the status
+wire  [7:0] opl_q;
+reg  [15:0] opl_acc = 0;
+reg         opl_cen = 0;
+always @(posedge clk_sys) {opl_cen, opl_acc} <= {1'b0, opl_acc} + (ntsc ? 17'd7168 : 17'd7447);
+jtopl2 opl
+(
+	.rst(reset | ~opl_en), .clk(clk_sys), .cen(opl_cen),
+	.din(ram_d), .addr(ram_a[4]), .cs_n(~(opl_sel & ~ram_a[5])), .wr_n(~ram_we),
+	.dout(opl_q), .irq_n(), .snd(opl_snd), .sample()
+);
+
 // the DigiMax (as MiSTer's: one, two or four channels, guessed from which have been written)
 reg  [7:0] dm[0:3];
 reg  [3:0] dm_act = 0;
@@ -193,7 +213,7 @@ always @(posedge clk_sys) begin
 	else                    begin dac_l <= dm[1] + dm[2]; dac_r <= dm[0] + dm[3]; end
 end
 
-wire reu_oe = iof && |reu_cfg;
+wire reu_oe = iof && |reu_cfg && !opl_sel;
 wire reu_pi = reu_cfg == 2'd3;
 wire       reu_ram_go;
 reg        pi_wait = 0;

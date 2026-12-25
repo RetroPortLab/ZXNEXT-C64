@@ -10,6 +10,7 @@ entity c64_ports is
 		reset_n     : in  std_logic;
 		pause       : in  std_logic;
 		pause_out   : out std_logic;
+		rtc         : in  std_logic_vector(20 downto 0);
 		keys        : in  std_logic_vector(63 downto 0);
 		ramAddr     : out std_logic_vector(15 downto 0);
 		ramDin      : in  std_logic_vector(7 downto 0);
@@ -105,6 +106,7 @@ begin
 		reset_n => reset_n,
 		pause => pause,
 		pause_out => pause_out,
+		rtc => rtc,
 		keys => keys,
 		std_logic_vector(ramAddr) => ramAddr,
 		ramDin => unsigned(ramDin),

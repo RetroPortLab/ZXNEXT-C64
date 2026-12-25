@@ -47,6 +47,7 @@ port(
 	
 	pause       : in  std_logic := '0';
 	pause_out   : out std_logic;
+	rtc         : in  std_logic_vector(20 downto 0) := (others => '0');  -- NEXTC64 0.13: the CIAs' time of day at reset
 
 	-- keyboard interface (use any ordinairy PS2 keyboard)
 	keys        : in  std_logic_vector(63 downto 0);   -- NEXTC64: the matrix (c64_matrix.vhd)
@@ -325,6 +326,7 @@ component mos6526
 		flag_n        : in  std_logic;
 		pc_n          : out std_logic;
 		tod           : in  std_logic;
+		rtc           : in  std_logic_vector(20 downto 0);
 		sp_in         : in  std_logic;
 		sp_out        : out std_logic;
 		cnt_in        : in  std_logic;
@@ -716,6 +718,7 @@ port map (
 	cnt_out => cnt1_o,
 
 	tod => todclk,
+	rtc => rtc,
 
 	irq_n => irq_cia1
 );
@@ -749,6 +752,7 @@ port map (
 	cnt_out => cnt2_o,
 
 	tod => todclk,
+	rtc => rtc,
 
 	irq_n => irq_cia2
 );

@@ -35,12 +35,14 @@ int main(int n,char**v){
   for(int i=0;i<32768;i++)ram[i]=(i&32)?0xFFFF:0;
   load(d+"/std_C64.bin",0x10000);load(d+"/chargen.bin",0x14000);
   int reu=what=="reu1"?1:what=="reu2"?2:0;
-  int dmx=what=="digimax";
-  if(what=="geo")crt_none(1);else if(what=="none"||reu||dmx)crt_none(0);
+  int dmx=what=="digimax";int opl=what=="opl",rtc=what=="rtc";int omin=0,omax=0;
+  if(what=="geo")crt_none(1);else if(what=="none"||reu||dmx||opl||rtc)crt_none(0);
   else{FILE*h=fopen(v[2],"rb");if(!h){printf("no file\n");return 1;}int c;while((c=fgetc(h))!=EOF)file.push_back(c);fclose(h);
     int r=crt_load(file.size());printf("crt_load: %d (type %d), %zu writes to the core's registers\n",r,crt_type(),regs.size());if(r){crt_none(0);}}
   auto*t=new Vc64_machine;t->user_pb_i=0xFF;t->user_flag2_n=1;t->reset=1;t->ntsc=0;t->iec_data_i=t->iec_clk_i=1;t->cass_sense=t->cass_read=1;t->sid_digifix=1;t->sid_filter=3;
-  t->cart_id=255;t->cart_exrom=t->cart_game=1;t->reu_cfg=reu;t->digimax=dmx?1:0;
+  t->cart_id=255;t->cart_exrom=t->cart_game=1;t->reu_cfg=reu;t->digimax=dmx?1:0;t->opl_en=opl;
+  if(rtc)t->rtc=1u<<20|1u<<19|0x03u<<14|0x45u<<7|0x10;   // 3:45:10 PM
+
   // for the REU: a routine at C000 that fills C100-C10F, stashes them at the REU's 012345 (1F2345 with 2 MB),
   // clears them, fetches them back, and keeps the REU's status at C200 and its address's top byte at C201
   static const uint8_t ml[]={
@@ -52,6 +54,25 @@ int main(int n,char**v){
     0xAD,0x00,0xDF, 0x8D,0x00,0xC2, 0xAD,0x06,0xDF, 0x8D,0x01,0xC2, 0x60 };  // C02A status, bank; RTS
   if(reu){for(unsigned i=0;i<sizeof ml;i++)poke(0xC000+i,ml[i]);
     const uint8_t tab[9]={0x00,0xC1, 0x45,0x23,(uint8_t)(reu==2?0x1F:0x01), 0x10,0x00, 0x00,0x00};for(int i=0;i<9;i++)poke(0xC040+i,tab[i]);}
+  // for the OPL2: a routine at C000.  AdLib's own test (timers reset: status 00; timer 1 run out: C0), then a note.
+  if(opl){
+    static const uint8_t om[]={
+      0xA2,0x00, 0x20,0x30,0xC0, 0xAD,0x60,0xDF, 0x8D,0x00,0xC2,          // C000 pairs 0-1 (timers reset), status -> C200
+      0x20,0x30,0xC0, 0xA0,0x00, 0x88, 0xD0,0xFD, 0xAD,0x60,0xDF, 0x8D,0x01,0xC2,   // C00B pairs 2-3 (timer 1), wait, status -> C201
+      0x20,0x30,0xC0,                                                      // C019 pairs 4-5 (timers reset)
+      0x20,0x30,0xC0, 0x20,0x30,0xC0, 0x20,0x30,0xC0, 0x20,0x30,0xC0, 0x20,0x30,0xC0,   // C01C pairs 6-15: a note
+      0x60 };
+    static const uint8_t sub[]={                                           // C030: two (register, value) pairs from C100+X
+      0xBD,0x00,0xC1, 0x8D,0x40,0xDF, 0xBD,0x01,0xC1, 0x8D,0x50,0xDF,
+      0xBD,0x02,0xC1, 0x8D,0x40,0xDF, 0xBD,0x03,0xC1, 0x8D,0x50,0xDF, 0xE8,0xE8,0xE8,0xE8, 0x60 };
+    static const uint8_t tab[]={ 4,0x60, 4,0x80,  2,0xFF, 4,0x21,  4,0x60, 4,0x80,
+      0x20,0x01, 0x40,0x10, 0x60,0xF0, 0x80,0x77, 0xA0,0x98, 0x23,0x01, 0x43,0x00, 0x63,0xF0, 0x83,0x77, 0xB0,0x31 };
+    for(unsigned i=0;i<sizeof om;i++)poke(0xC000+i,om[i]);
+    for(unsigned i=0;i<sizeof sub;i++)poke(0xC030+i,sub[i]);
+    for(unsigned i=0;i<sizeof tab;i++)poke(0xC100+i,tab[i]);
+  }
+  if(rtc){static const uint8_t rm[]={0xAD,0x0B,0xDC,0x8D,0x00,0xC2, 0xAD,0x0A,0xDC,0x8D,0x01,0xC2, 0xAD,0x09,0xDC,0x8D,0x02,0xC2, 0xAD,0x08,0xDC,0x8D,0x03,0xC2, 0x60};
+    for(unsigned i=0;i<sizeof rm;i++)poke(0xC000+i,rm[i]);}
   long c=0,bad=0;int f=0,vs=0,step=0,wait=0;uint32_t pa=0;uint16_t pd=0;size_t ri=0;
   while(f<frames){
     t->sram_din=ram[t->sram_a];
@@ -62,6 +83,7 @@ int main(int n,char**v){
     if(!t->sram_we_n){uint16_t&w=ram[t->sram_a];if(!t->sram_ub_n)w=(w&0xFF)|(t->sram_dout&0xFF00);if(!t->sram_lb_n)w=(w&0xFF00)|(t->sram_dout&0xFF);if(!t->sram_oe_n)bad++;if(t->sram_drive!=0xFFFF)bad++;}
     pa=t->sram_a;pd=t->sram_dout;
     c++;
+    if(opl&&step>=2){int v=(int16_t)t->opl_snd;if(v<omin)omin=v;if(v>omax)omax=v;}
     // the core's part (next/c64next_core.sv): a register write every 8 clocks, in reset
     t->cart_loading=0;t->cart_bank_wr=0;
     if(c>100&&c%8==0&&ri<regs.size()){Reg r=regs[ri++];
@@ -85,6 +107,15 @@ int main(int n,char**v){
         case 0: if(ready()){type("P\xCF""56832,9\r");step++;wait=8;}break;
         case 1: if(ready()){printf("DigiMax after POKE 56832,9: left %d, right %d (18 and 18: one channel on both sides)\n",t->dac_l,t->dac_r);type("P\xCF""56833,7\r");step++;wait=8;}break;
         case 2: if(ready()){printf("after POKE 56833,7: left %d, right %d (14 and 18: two channels)\n",t->dac_l,t->dac_r);f=frames;}break; } }
+      if(opl){ if(wait>0)wait--; else switch(step){
+        case 0: if(ready()){type("SYS49152\r");step++;wait=8;}break;
+        case 1: if(ready()){printf("OPL2 status with its timers reset %02X (00), after timer 1 ran out %02X (C0)\n",peek(0xC200),peek(0xC201));step++;wait=12;}break;
+        case 2: printf("a note: the OPL2's output went from %d to %d\n",omin,omax);f=frames;break; } }
+      if(rtc){ if(wait>0)wait--; else switch(step){
+        case 0: if(ready()){type("SYS49152\r");step++;wait=8;}break;
+        case 1: if(ready()){printf("CIA 1's time of day: %02X:%02X:%02X.%X (set at reset: 3:45:10 PM, which reads 83:45:10)\n",peek(0xC200),peek(0xC201),peek(0xC202),peek(0xC203));step++;wait=100;}break;
+        case 2: if(ready()){type("SYS49152\r");step++;wait=8;}break;
+        case 3: if(ready()){printf("two seconds or so later: %02X:%02X:%02X.%X\n",peek(0xC200),peek(0xC201),peek(0xC202),peek(0xC203));f=frames;}break; } }
       if(reu){ if(wait>0)wait--; else switch(step){
         case 0: if(ready()){type("SYS49152\r");step++;wait=8;}break;
         case 1: if(ready()){f=frames;}break; } }

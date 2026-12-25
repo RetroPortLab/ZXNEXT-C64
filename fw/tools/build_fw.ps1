@@ -21,7 +21,7 @@ $C += "-I$Out"
 Push-Location $Fw
 try {
 	$objs = @()
-	foreach ($s in 'main','lib','sd','osd','input','c64keys','d64','crt','fatfs/ff','fatfs/ffunicode') {
+	foreach ($s in 'main','lib','sd','osd','input','c64keys','d64','crt','rtc','fatfs/ff','fatfs/ffunicode') {
 		$o = "$Out\$($s.Replace('/','\')).o"
 		[string[]]$x = @(); if ($s -eq 'lib') { $x = @('-Os') }; if ($s -eq 'd64') { $x = @('-O2') }
 		& $clang @C @x -c "$s.c" -o $o

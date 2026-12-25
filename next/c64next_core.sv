@@ -124,6 +124,7 @@ wire [31:0] core_status3;
 wire        soc_uart_tx;
 // (0.11) the Pi: its console's TXD (GPIO 14), and the memory bridge's state
 wire [15:0] pi_ctrl;
+wire [20:0] rtc_time;
 wire        pi_present, pi_big;
 reg         pi_txd0 = 1, pi_txd = 1;
 always @(posedge clk_sys) begin pi_txd0 <= pi_in[14]; pi_txd <= pi_txd0; end
@@ -188,6 +189,7 @@ host_soc #(
 	.joy_raw      ({ext_r[5], ext_l[5], ext_r[4:0], joy_r, ext_l[4:0], joy_l}),
 	.uart_tx      (soc_uart_tx),
 	.pi_ctrl      (pi_ctrl),
+	.rtc_time     (rtc_time),
 	.pi_status    ({1'b0, pi_big, pi_present, pi_txd}),
 	.i2c_in       (2'b11),
 	.i2c_low      (i2c_low),
@@ -240,6 +242,7 @@ reg         k_cart = 0;
 // parallel cable (a 32 KB drive ROM: DolphinDOS, SpeedDOS)
 reg  [31:0] k5 = 0;
 wire  [8:0] dac_l, dac_r;
+wire signed [15:0] opl_snd;        // the Sound Expander (core_cfg5 [16])
 wire  [7:0] u_pb_o, par_d;
 wire        u_pc2_n, par_s;
 reg   [1:0] k_reu = 0;             // core_cfg5[7:6]: a REU in the port: 1 512 KB, 2 2 MB
@@ -424,9 +427,11 @@ c64_machine c64
 	.drv_req(drv_req), .drv_we(drv_we), .drv_a(drv_a), .drv_d(drv_d), .drv_q(drv_q), .drv_ack(drv_ack),
 	.cart_id(cart_id), .cart_exrom(cart_exrom), .cart_game(cart_game), .cart_loading(cart_loading),
 	.cart_bank_wr(cart_bank_wr), .cart_bank_num(cart_bank[7:0]), .cart_bank_addr(cart_bank[15:8]), .cart_bank_hi(cart_bank[16]), .cart_bank_16k(cart_bank[17]),
+	.rtc(rtc_time),
 	.cart_button(k_cart), .reu_cfg(k_reu),
 	.pi_req_t(pm_req), .pi_ack_t(pm_ack), .pi_a(pm_a), .pi_we(pm_we), .pi_d(pm_d), .pi_q(pm_q),
 	.digimax(k5[15:14]), .dac_l(dac_l), .dac_r(dac_r),
+	.opl_en(k5[16]), .opl_snd(opl_snd),
 	.user_pb_o(u_pb_o), .user_pb_i(k5[19] ? par_d : 8'hFF), .user_pc2_n(u_pc2_n), .user_flag2_n(k5[19] ? par_s : 1'b1),
 	.sid_cfg({k5[9:8], k5[9:8]}), .sid_fc_off(k5[10] ? 13'h600 - {k5[13:11], 7'd0} : 13'd0),
 	.cass_motor(cass_motor), .cass_write(), .cass_sense(~k_tape[0]), .cass_read(tape_read),
@@ -506,6 +511,15 @@ wire [14:0] dl_t = digit3x5({1'b0, dl_tens}), dl_u = digit3x5(dl_unit[3:0]);
 wire [3:0] dl_row = {dl_iy, 1'b0} + dl_iy;                   // 3 bits a row
 wire       dl_ink  = dl_in && ((dl_ix >= 4'd5 && dl_ix < 4'd8 && dl_tens != 0 && dl_t[4'd14 - dl_row - (dl_ix - 4'd5)]) ||
                                (dl_ix >= 4'd9 && dl_u[4'd14 - dl_row - (dl_ix - 4'd9)]));
+// (0.13) the tape's counter, left of the drive's box: three digits from
+// core_cfg5 [31:20] (BCD; the hundreds one more than it is, 0: none), white on black
+wire [9:0] tc_x = dot - x0 - 10'd322;                        // 13 wide, 2 clear of the drive's box
+wire       tc_box  = cfg[31] && k5[31:28] != 4'd0 && tc_x < 10'd13 && dl_y < 9'd7;
+wire [3:0] tc_ix = tc_x[3:0] - 4'd1;                         // 0-10: three digits of 3 with 1 between
+wire       tc_in   = tc_ix < 4'd11 && tc_ix[1:0] != 2'd3 && dl_iy < 3'd5;
+wire [3:0] tc_dig  = tc_ix[3:2] == 2'd0 ? k5[31:28] - 4'd1 : tc_ix[3:2] == 2'd1 ? k5[27:24] : k5[23:20];
+wire [14:0] tc_pat = digit3x5(tc_dig);
+wire       tc_ink  = tc_in && tc_pat[4'd14 - dl_row - {2'b00, tc_ix[1:0]}];
 reg        r_hbl = 1, r_vbl = 1, r_hs = 0, r_vs = 0, r_ce = 0;
 reg  [5:0] r_r = 0, r_g = 0, r_b = 0;
 always @(posedge clk_sys) begin
@@ -517,6 +531,7 @@ always @(posedge clk_sys) begin
 			r_g <= dl_lamp ? (d_modified ? 6'd8 : 6'd63) : {6{dl_ink}};
 			r_b <= dl_lamp ? 6'd8 : {6{dl_ink}};
 		end
+		if (tc_box) begin r_r <= {6{tc_ink}}; r_g <= {6{tc_ink}}; r_b <= {6{tc_ink}}; end
 		r_hbl <= !(dot >= x0 && dot < x0 + 10'd384);
 		// (the vertical blanking changes in the horizontal one)
 		if (dot == 10'd4) r_vbl <= !(ln >= y0 && ln < y0 + yn);
@@ -536,8 +551,8 @@ assign vid_border = cfg[28];
 // signed 16 bits
 // (0.10) the DigiMax's 9 bits added at MiSTer's level (a quarter of a SID's
 // full swing each DAC), held within 18 bits
-wire signed [18:0] xl = $signed({sid_l[17], sid_l}) + $signed({2'b00, dac_l, 8'd0});
-wire signed [18:0] xr = $signed({sid_r[17], sid_r}) + $signed({2'b00, dac_r, 8'd0});
+wire signed [18:0] xl = $signed({sid_l[17], sid_l}) + $signed({2'b00, dac_l, 8'd0}) + $signed({opl_snd[15], opl_snd, 2'b00});
+wire signed [18:0] xr = $signed({sid_r[17], sid_r}) + $signed({2'b00, dac_r, 8'd0}) + $signed({opl_snd[15], opl_snd, 2'b00});
 wire signed [17:0] sl = xl[18] != xl[17] ? {xl[18], {17{~xl[18]}}} : xl[17:0];
 wire signed [17:0] sr = xr[18] != xr[17] ? {xr[18], {17{~xr[18]}}} : xr[17:0];
 wire signed [17:0] sm = $signed({sl[17], sl[17:1]}) + $signed({sr[17], sr[17:1]});

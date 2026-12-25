@@ -7,7 +7,7 @@ rem makes \c64 with its folders (system for the ROMs, programs, disks, carts, ta
 rem local_sd\c64 is there (your own ROMs: never in a release or on GitHub),
 rem what the card hasn't got of it is copied too.
 rem The version is in VERSION (one line); this file is named for it
-rem (build_all_0.12.bat now) and is renamed with every one.
+rem (build_all_0.13.bat now) and is renamed with every one.
 rem It also makes the release: release\ZXNEXT-C64 v<version>\ (the files
 rem as they go on the SD card) and release\ZXNEXT-C64 v<version>.zip.
 rem Vivado's output goes to vivado\build\vivado.log too.

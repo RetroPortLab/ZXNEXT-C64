@@ -1,5 +1,5 @@
 // for tools/elab_check.py: the VHDL C64 as a black box
-module c64_ports(input clk32, reset_n, pause, output pause_out, input [63:0] keys, output [15:0] ramAddr, input [7:0] ramDin, output [7:0] ramDout, output ramCE, ramWE,
+module c64_ports(input clk32, reset_n, pause, input [20:0] rtc, output pause_out, input [63:0] keys, output [15:0] ramAddr, input [7:0] ramDin, output [7:0] ramDout, output ramCE, ramWE,
  output [1:0] rom_sel, output [4:0] cyc, output io_cycle, ext_cycle, refresh, input cia_mode, input [1:0] turbo_mode, turbo_speed, vic_variant, input ntscMode, output hsync, vsync, input [2:0] palette, output [7:0] r, g, b,
  input game, exrom, io_rom, io_ext, input [7:0] io_data, input irq_n, nmi_n, output nmi_ack, romL, romH, UMAXromH, IOE, IOF,
  input dma_req, output dma_cycle, input [15:0] dma_addr, input [7:0] dma_dout, output [7:0] dma_din, input dma_we, irq_ext_n,

@@ -29,6 +29,9 @@ module mos6526 (
   output reg        pc_n,
 
   input  wire       tod,
+  // NEXTC64 0.13: the time of day to start from at reset: [20] there is one,
+  // [19] PM, [18:14] the hour (BCD, 1-12), [13:7] minutes, [6:0] seconds (BCD)
+  input  wire [20:0] rtc,
 
   input  wire       sp_in,
   output wire       sp_out,
@@ -341,6 +344,12 @@ always @(posedge clk) begin
     tod_alarm   <= 24'h000000;
     tod_latch   <= 24'h000000;
     tod_latched <= 1'b0;
+    if (rtc[20]) begin   // (the clock runs from the Next's time; 12 is kept as a write of it would be)
+      tod_sec <= rtc[6:0];
+      tod_min <= rtc[13:7];
+      tod_hr  <= (rtc[18:14] == 5'h12) ? {~rtc[19], rtc[18:14]} : rtc[19:14];
+      tod_run <= 1'b1;
+    end
     icr[2] <= 1'b0;
   end
   else if (rd)

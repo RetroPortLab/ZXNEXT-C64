@@ -34,7 +34,9 @@ static char cart[PATH_LEN];      // the cartridge in the port (a .crt)
 static char tape[PATH_LEN];      // the tape in the recorder (a .tap)
 static uint8_t georam;           // in the port when no cartridge is: 0 nothing, 1 a 2 MB GeoRAM, 2 a 512 KB REU, 3 a 2 MB REU, 4 a 16 MB REU whose memory is the Pi's
 static const char *const exp_names[5] = { "none", "GeoRAM 2 MB", "REU 512 KB", "REU 2 MB", "REU 16 MB (Pi)" };
+static uint8_t opl;              // (0.13) a Sound Expander (an OPL2 at DF40)
 static uint8_t sid_curve, sid_tune, digimax;   // the 6581's filter: 0 usual, 1-3 other curves, 4 adjustable by sid_tune (0-7); a DigiMax: 1 at DE00, 2 at DF00
+static uint8_t use_clock = 1;    // (0.13) the CIAs' time of day starts from the Next's clock
 static uint8_t drive_light = 1;  // the drive's light and track shown on the screen
 static uint8_t last_disk;        // the last thing started: 0 a program, 1 the disk, 2 the tape
 static char sysname[40];         // a folder of other ROMs in /c64/system (empty: the ones in /c64/system itself)
@@ -100,7 +102,7 @@ static const struct { const char *key; uint8_t *v; uint8_t max; } cfg_num[] = {
 	{ "job_x", &job[4], JOBS - 1 }, { "job_a", &job[5], JOBS - 1 }, { "job_start", &job[6], JOBS - 1 }, { "job_mode", &job[7], JOBS - 1 },
 	{ "aspect43", &aspect43, 1 }, { "scanlines", &scanlines, 3 }, { "crt_mask", &crt_mask, 2 }, { "composite_blend", &cblend, 1 },
 	{ "lowpass", &lowpass, 2 }, { "hdmi_audio", &hdmi_audio, 1 }, { "autoload", &autoload, 1 },
-	{ "last_was_disk", &last_disk, 2 }, { "drive_light", &drive_light, 1 }, { "sid_curve", &sid_curve, 4 }, { "sid_tune", &sid_tune, 7 }, { "digimax", &digimax, 2 }, { "expansion", &georam, 4 },
+	{ "last_was_disk", &last_disk, 2 }, { "drive_light", &drive_light, 1 }, { "clock", &use_clock, 1 }, { "sid_curve", &sid_curve, 4 }, { "sid_tune", &sid_tune, 7 }, { "digimax", &digimax, 2 }, { "opl", &opl, 1 }, { "expansion", &georam, 4 },
 	{ "keys_by_character", &kb_chars, 1 }, { "pc_keyboard_us", &kb_pc_us, 1 },
 };
 #define CFG_NUMS (sizeof(cfg_num) / sizeof(cfg_num[0]))
@@ -228,8 +230,8 @@ static void core_write(void)
 	CORE_CFG = c;
 	// core_cfg5's settings: [9:8] the 6581's curve, [10] adjustable, [13:11] by this much, [15:14] a DigiMax,
 	// [18:17] paddles on the mouse, [19] the drive's parallel cable (it came with a 32 KB drive ROM)
-	c64_cfg5 = (c64_cfg5 & 0xFF) | (uint32_t)(sid_curve < 4 ? sid_curve : 0) << 8 | (uint32_t)(sid_curve == 4) << 10 | (uint32_t)sid_tune << 11
-	         | (uint32_t)digimax << 14 | (uint32_t)(mouse >= 3 ? mouse - 2 : 0) << 17 | (roms & HAVE_PAR ? 1u << 19 : 0);
+	c64_cfg5 = (c64_cfg5 & 0xFFF000FF) | (uint32_t)(sid_curve < 4 ? sid_curve : 0) << 8 | (uint32_t)(sid_curve == 4) << 10 | (uint32_t)sid_tune << 11
+	         | (uint32_t)digimax << 14 | (uint32_t)opl << 16 | (uint32_t)(mouse >= 3 ? mouse - 2 : 0) << 17 | (roms & HAVE_PAR ? 1u << 19 : 0);
 	c64_cfg5_write();
 	uint32_t m = 0;
 	for (int b = 0; b < 8; b++) m |= (uint32_t)(job[b] & 15) << (b * 4);
@@ -431,9 +433,29 @@ no:
 
 // bytes for the player while it has room (at most 256 a call), and PLAY let
 // up when the tape has run out
+// (0.13) the counter on the C64's screen: 000 to 999 through the tape, as three
+// BCD digits in core_cfg5 [31:20] (the hundreds one more than it is; 0: no counter).  Shown while PLAY
+// is down, if the drive light is on in the settings; looked at four times a second.
+static void tape_counter(void)
+{
+	static uint32_t t;
+	if (millis() - t < 250) return;
+	t = millis();
+	uint32_t v = 0;
+	if (tape_in && tape_size && tape_playing()) {
+		uint32_t waiting = 4096 - ((CORE_STAT >> 16) & 0x1FFF) + (tb_n - tb_i);
+		uint32_t at = tape_pos > waiting ? tape_pos - waiting : 0;
+		uint32_t n = at / ((tape_size + 999) / 1000);
+		if (n > 999) n = 999;
+		v = (n / 100 + 1) << 8 | (n / 10 % 10) << 4 | n % 10;
+	}
+	if ((c64_cfg5 >> 20) != v) { c64_cfg5 = (c64_cfg5 & 0x000FFFFF) | v << 20; c64_cfg5_write(); }
+}
+
 static void tape_poll(void)
 {
 	static uint32_t t;
+	tape_counter();
 	if (!tape_in || millis() == t) return;
 	t = millis();
 	uint32_t room = (CORE_STAT >> 16) & 0x1FFF;
@@ -550,6 +572,8 @@ static void pi_start(void)
 	printf_("pi: memory program %s\n", pi_running() ? "running" : pi_why);
 }
 
+int rtc_send(int on);          // fw/rtc.c
+
 static int c64_start(void)
 {
 	status_msg[0] = 0;
@@ -564,6 +588,7 @@ static int c64_start(void)
 	DL_ADDR = SRAM_C64;
 	for (uint32_t i = 0; i < 0x8000; i++) DL_DATA = i & 32 ? 0xFFFF : 0;
 	sram_wait();
+	rtc_send(use_clock);         // (the CIAs take the time at the reset that follows)
 	cart_apply();                // (if it can't be used the C64 starts without it, and status_msg says why)
 	if (georam == 4 && !cart[0]) { pi_start(); if (pi_why[0] && !status_msg[0]) strlcpy_(status_msg, pi_why, sizeof(status_msg)); }
 	cfg_shadow |= CC_RUN; core_write();
@@ -869,10 +894,10 @@ static int kjobs(void) { return kwho == 2 ? 2 : 6; }
 static int kidx(int a) { return kwho == 2 ? KM_CON + 1 + a : kwho * 6 + a; }
 
 enum { MI_PROG, MI_DISK, MI_DISKRUN, MI_TAPE, MI_TAPERUN, MI_CART, MI_RESET, MI_MACH, MI_CTRL, MI_KEYS, MI_VIDEO, MI_SOUND, MI_EXIT, MAIN_ITEMS };
-enum { HI_SYS, HI_TV, HI_VIC, HI_CIA, HI_TURBO, HI_TSPEED, HI_MOUSE, HI_LIGHT, HI_GEO, HI_RUN, HI_PAUSE, HI_AUTO, HI_BACK, MACH_ITEMS };
+enum { HI_SYS, HI_TV, HI_VIC, HI_CIA, HI_TURBO, HI_TSPEED, HI_MOUSE, HI_LIGHT, HI_CLOCK, HI_GEO, HI_RUN, HI_PAUSE, HI_AUTO, HI_BACK, MACH_ITEMS };
 enum { CI_MDPAD, CI_SWAP, CI_PORT, CI_JOB0, CI_DEFAULT = CI_JOB0 + 6, CI_BACK, CTRL_ITEMS };
 enum { VI_HDMI, VI_SHAPE, VI_BORDER, VI_PALETTE, VI_SCAN, VI_MASK, VI_CBLEND, VI_VGA, VI_HX, VI_HY, VI_RX, VI_RY, VI_BACK, VIDEO_ITEMS };
-enum { SI_SID1, SI_SID2AT, SI_SID2, SI_FILTER, SI_CURVE, SI_TUNE, SI_DIGI, SI_DMAX, SI_MONO, SI_LOWPASS, SI_AUDIO, SI_BACK, SOUND_ITEMS };
+enum { SI_SID1, SI_SID2AT, SI_SID2, SI_FILTER, SI_CURVE, SI_TUNE, SI_DIGI, SI_DMAX, SI_OPL, SI_MONO, SI_LOWPASS, SI_AUDIO, SI_BACK, SOUND_ITEMS };
 static uint8_t mach_dirty;       // the Machine page changed something that needs the C64 started again
 
 static int scroll_t, scroll_on;
@@ -979,7 +1004,8 @@ static void draw_menu(void)
 		osd_item(1 + HI_TURBO,  IC_CPU, "Turbo", turbo_names[turbo], menu_sel == HI_TURBO, 1);
 		osd_item(1 + HI_TSPEED, IC_CPU, "Turbo speed", tspeed_names[tspeed], menu_sel == HI_TSPEED, 1);
 		osd_item(1 + HI_MOUSE,  IC_JOYSTICK, "Mouse", mouse_names[mouse], menu_sel == HI_MOUSE, 1);
-		osd_item(1 + HI_LIGHT,  IC_FLOPPY, "Drive light", drive_light ? "on screen" : "off", menu_sel == HI_LIGHT, 1);
+		osd_item(1 + HI_LIGHT,  IC_FLOPPY, "Light and counter", drive_light ? "on screen" : "off", menu_sel == HI_LIGHT, 1);
+		osd_item(1 + HI_CLOCK,  IC_CHIPSET, "Clock", use_clock ? "the Next's" : "off", menu_sel == HI_CLOCK, 1);
 		osd_item(1 + HI_GEO,    IC_CHIPSET, "Expansion", exp_names[georam], menu_sel == HI_GEO, 1);
 		osd_item(1 + HI_RUN,    IC_FILE, "Run a program", autorun ? "when loaded" : "by hand", menu_sel == HI_RUN, 1);
 		osd_item(1 + HI_PAUSE,  IC_MACHINE, "Pause with the menu", pause_menu ? "on" : "off", menu_sel == HI_PAUSE, 1);
@@ -1088,12 +1114,13 @@ static void draw_menu(void)
 		osd_item(1 + SI_TUNE,    IC_AUDIO, "6581 filter tune", tn, menu_sel == SI_TUNE, 1);
 		if (sid_curve != 4 && menu_sel != SI_TUNE) osd_style(1 + SI_TUNE, ST_DIM);
 		osd_item(1 + SI_DMAX,    IC_AUDIO, "DigiMax", dm_names[digimax], menu_sel == SI_DMAX, 1);
+		osd_item(1 + SI_OPL,     IC_AUDIO, "Sound Expander", opl ? "OPL2 at DF40" : "none", menu_sel == SI_OPL, 1);
 		osd_item(1 + SI_DIGI,    IC_AUDIO, "Loud 8580 samples", digifix ? "on" : "off", menu_sel == SI_DIGI, 1);
 		osd_item(1 + SI_MONO,    IC_AUDIO, "Output", mono ? "mono" : "stereo", menu_sel == SI_MONO, 1);
 		osd_item(1 + SI_LOWPASS, IC_AUDIO, "Low-pass filter", lp_names[lowpass], menu_sel == SI_LOWPASS, 1);
 		osd_item(1 + SI_AUDIO,   IC_AUDIO, "HDMI audio", hdmi_audio ? "on" : "off (DVI)", menu_sel == SI_AUDIO, 1);
 		osd_item(1 + SI_BACK,    IC_EXIT, "Back", 0, menu_sel == SI_BACK, 0);
-		osd_rule(1 + SI_DMAX); osd_rule(1 + SI_AUDIO);
+		osd_rule(1 + SI_OPL); osd_rule(1 + SI_AUDIO);
 		if (!sid2_at) osd_style(1 + SI_SID2, menu_sel == SI_SID2 ? ST_SEL : ST_DIM);
 		draw_footer(menu_sel == SI_BACK ? "Enter select   Esc back" : "\x1e \x1f change   Esc back", 0);
 	}
@@ -1232,6 +1259,7 @@ static __attribute__((noinline)) void menu_key(int k)
 			case HI_TSPEED: tspeed = step3(tspeed, k); break;
 			case HI_MOUSE:  mouse = (mouse + (k == MK_LEFT ? 4 : 1)) % 5; break;
 			case HI_LIGHT:  drive_light = !drive_light; break;
+			case HI_CLOCK:  use_clock = !use_clock; mach_dirty = 1; break;
 			case HI_GEO:    georam = (georam + (k == MK_LEFT ? 4 : 1)) % 5; cart_in = 0; mach_dirty = 1; break;
 			case HI_RUN:    autorun = !autorun; break;
 			case HI_PAUSE:  pause_menu = !pause_menu; break;
@@ -1333,6 +1361,7 @@ static __attribute__((noinline)) void menu_key(int k)
 			case SI_CURVE:   sid_curve = (sid_curve + (k == MK_LEFT ? 4 : 1)) % 5; break;
 			case SI_TUNE:    sid_tune = (sid_tune + (k == MK_LEFT ? 7 : 1)) & 7; break;
 			case SI_DMAX:    digimax = step3(digimax, k); break;
+			case SI_OPL:     opl = !opl; break;
 			case SI_DIGI:    digifix = !digifix; break;
 			case SI_MONO:    mono = !mono; break;
 			case SI_LOWPASS: lowpass = step3(lowpass, k); break;

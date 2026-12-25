@@ -2,6 +2,20 @@
 
 A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.3 was built in Vivado 2026.2 on 24 Dec 2026: timing met (worst slack +0.197 ns), 11,237 LUTs (54 %), 24.5 block RAM tiles, 24 DSPs, DRC with no errors; corever reads 0.03.00. It is on the Next's SD card (E:\\machines\\nextc64). Not yet tried on a Next.** (0.2 stopped in Vivado at once: a `default_nettype none in sid_dac.sv.) The Next already has an official C64 core; this one is from MiSTer's (MiSTer-devel/C64_MiSTer ba3d793, 18 Dec 2026), and is installed in \machines\nextc64 so as not to touch another's folder.
 
+## 0.13 (25 Dec 2026, not yet built): OPL2, the clock, a tape counter on screen
+- Sound Expander: jotego's jtopl2 (rtl/jtopl, NEXTDOSVAULT's copy, GPL-3; it is an OPL2, which is what the C64's Sound Expander had) in c64_machine at DF40 (register), DF50 (data), DF60 (status). 3.58 MHz as a clock enable (7447 or 7168 / 65536 of clk_sys). core_cfg5 [16]; mixed into both sides with the SIDs. With it on, the REU does not answer at DF40-DF7F.
+- Clock: fw/rtc.c (NEXTAtariSTE's) reads the Next's DS1307 before each C64 start and writes host_soc 0x36 RTC_TIME; mos6526.v takes it as its time of day at reset and lets it run (new `rtc` port, through fpga64_sid_iec.vhd and c64_ports.vhd). Setting "clock", on by default.
+- Tape counter: the firmware works out 000-999 through the file four times a second and puts it in core_cfg5 [31:20] (BCD, the hundreds one more than it is, 0 none); the core draws it left of the drive's box. Shown while PLAY is down, under the drive light's setting (now "Light and counter").
+- sim/system/build.sh did not name next/pi_bridge.v, so 0.11's "whole core" run was the binary built for 0.10: the build's failure went unseen. Fixed; the old binary is now removed before a build.
+
+Checked:
+- sim/cart opl: AdLib's own test from a routine in the C64 (status 06 with the timers reset, C6 after timer 1 ran out: bits 7-5 as wanted, 06 below as a YM3812 gives), then a note: output between -4085 and 4084.
+- sim/cart rtc: with 3:45:10 PM given at reset the C64 reads 83:45:11.8 from CIA 1, and 83:45:13.6 about two seconds later.
+- sim/system, rebuilt for real this time (so this is also the first whole-core run of 0.11's and 0.12's changes): the tape run reaches FOUND TAPETEST with the counter on the screen (329 at frame 220); the disk run loads and runs its program (HELLO FROM THE DISK, END OF TEST); 0 SRAM rule breaks in both.
+- tools/loop_check.ys: 0 loops. tools/elab_check.py (top level): no errors. sim/menu: the new lines.
+- Estimate: the OPL2 about 1,220 LUTs (Yosys, with its shift registers), 1 DSP: about 17,900 LUTs (86 %) by Vivado's count of 0.12. Timing had 0.08 ns to spare before it: the build may not meet timing.
+- Not checked: the clock chip itself (the bench has none), an OPL2 program, NTSC.
+
 ## 0.12 (25 Dec 2026): the first build since 0.3 found a loop of logic
 - 0.11 in Vivado (Tyke asked for the build, 25 Dec): synthesis, placing and routing passed, timing met (+0.266 ns), 16,639 LUTs (80 %; the estimate said 75 to 78 %), 30 block RAM tiles, 30 DSPs, none of Synth 8-605, 8-85, 8-9926. Then write_bitstream stopped: DRC LUTLP-1, seven LUTs in a combinational loop.
 - The loop, in since 0.7: MiSTer's cartridge.v, type 54, tests the address (addr_in[15:13]) to force Ultimax mode, and fpga64_buslogic's address for the VIC depends on Ultimax mode. Quartus only warns of such a loop; Vivado refuses.

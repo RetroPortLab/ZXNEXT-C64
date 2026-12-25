@@ -91,6 +91,7 @@ module host_soc #(
 	// [11:8] and [15:12] its two waits; read [0] a Pi's serial line is up, [1] its memory program runs, [2] with 64 MB.
 	// 0x35 PI_RX: the next byte the Pi's console sent ([8] there was one); 63 wait.
 	output reg [15:0] pi_ctrl = 16'h9900,
+	output reg [20:0] rtc_time = 0,  // (0.13) 0x36 RTC_TIME: the time for the C64's CIAs ([20] there is one)
 	input       [3:0] pi_status,
 	output reg  [7:0] post_code = 0,
 	output            trap,
@@ -408,6 +409,7 @@ always @(posedge clk) begin
 				6'h32: core_cfg7 <= mem_wdata;
 				6'h33: core_cfg8 <= mem_wdata;
 				6'h34: pi_ctrl <= mem_wdata[15:0];
+				6'h36: rtc_time <= mem_wdata[20:0];
 				6'h12: post_code <= mem_wdata[7:0];
 				6'h18: begin burst_n <= mem_wdata[9:0]; bidx <= 0; bout_v <= 0; bcrc <= 0; end
 				6'h1B: video_cfg <= mem_wdata[15:0];

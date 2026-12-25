@@ -1,7 +1,7 @@
 # Looks for loops of logic in the C64 (Vivado refuses a bitstream with one: DRC LUTLP-1).
 # Run from the core's folder after sim/build.sh: yosys -q -l loop.log tools/loop_check.ys; the log must say "Found 0 SCCs".
 # (Yosys 0.33 needs c64_machine.sv's "dac_l = 0, dac_r = 0" port line split in two and c64_k.v's keywords lines taken out: copies in /tmp.)
-read_verilog -sv rtl/c64_machine.sv rtl/c64/cartridge.v rtl/c64/am29f040.sv rtl/c64/reu.v rtl/c64/mos6526.v sim/obj/c64_k.v sim/drive/sid_none.v
+read_verilog -sv rtl/c64_machine.sv rtl/c64/cartridge.v rtl/c64/am29f040.sv rtl/c64/reu.v rtl/jtopl/jtopl.v rtl/jtopl/jtopl2.v rtl/jtopl/jtopl_acc.v rtl/jtopl/jtopl_csr.v rtl/jtopl/jtopl_div.v rtl/jtopl/jtopl_eg.v rtl/jtopl/jtopl_eg_cnt.v rtl/jtopl/jtopl_eg_comb.v rtl/jtopl/jtopl_eg_ctrl.v rtl/jtopl/jtopl_eg_final.v rtl/jtopl/jtopl_eg_pure.v rtl/jtopl/jtopl_eg_step.v rtl/jtopl/jtopl_exprom.v rtl/jtopl/jtopl_lfo.v rtl/jtopl/jtopl_logsin.v rtl/jtopl/jtopl_mmr.v rtl/jtopl/jtopl_noise.v rtl/jtopl/jtopl_op.v rtl/jtopl/jtopl_pg.v rtl/jtopl/jtopl_pg_comb.v rtl/jtopl/jtopl_pg_inc.v rtl/jtopl/jtopl_pg_rhy.v rtl/jtopl/jtopl_pg_sum.v rtl/jtopl/jtopl_pm.v rtl/jtopl/jtopl_reg.v rtl/jtopl/jtopl_reg_ch.v rtl/jtopl/jtopl_sh.v rtl/jtopl/jtopl_sh_rst.v rtl/jtopl/jtopl_single_acc.v rtl/jtopl/jtopl_slot_cnt.v rtl/jtopl/jtopl_timers.v rtl/c64/mos6526.v sim/obj/c64_k.v sim/drive/sid_none.v
 prep -top c64_machine -flatten
 opt -fast
 scc -select -set_attr scc_id _

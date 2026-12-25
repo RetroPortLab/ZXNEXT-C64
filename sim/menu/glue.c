@@ -10,3 +10,4 @@ DSTATUS disk_initialize(BYTE p) { return disk_status(p); }
 DRESULT disk_read(BYTE p, BYTE *b, LBA_t s, UINT n) { return p == 0 && h_read(b, s, n) ? RES_OK : RES_ERROR; }
 DRESULT disk_write(BYTE p, const BYTE *b, LBA_t s, UINT n) { return p == 0 && h_write(b, s, n) ? RES_OK : RES_ERROR; }
 DRESULT disk_ioctl(BYTE p, BYTE c, void *b) { return c == CTRL_SYNC ? RES_OK : RES_PARERR; }
+int rtc_send(int on) { (void)on; return 0; }   /* fw/rtc.c: the clock chip is not in this harness */

@@ -1,8 +1,14 @@
-# NEXTC64 0.12
+# NEXTC64 0.13
 
 A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Retro Port Lab).
 
 **An early version.** It loads programs (.prg), disks (.d64 and .g64), cartridges (.crt) and tapes (.tap) from the SD card.
+
+## New in 0.13
+
+- A Sound Expander: an OPL2 (the AdLib chip) at DF40, for the music programs and games that use one. Sound page, **Sound Expander**.
+- The clock: the C64's time of day starts from the Next's clock when the C64 starts (Machine page, **Clock**). A C64 keeps no date, so only the time is set; programs such as GEOS read it.
+- A tape counter on the C64's screen while a tape plays, 000 to 999 through the tape, beside the drive's light (Machine page, **Light and counter**).
 
 ## New in 0.12
 
@@ -65,7 +71,7 @@ A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Re
 - **Controls**: Mega Drive pads or Atari sticks, which port of the Next is player 1, whether player 1 is the C64's joystick 1 or 2, and which pad button does what (choose a job, then press the button).
 - **Keyboard**: keys that work as a joystick, and how the symbol keys are read.
 - **Picture**: HDMI at 720p, 576p (PAL) or 480p, the shape, border, colours, scanlines, a CRT mask (stripes or dots) and position, and what the VGA connector gives.
-- **Sound**: 6581 or 8580 SID, a second SID, filters and the 6581's filter curve, a DigiMax, stereo or mono.
+- **Sound**: 6581 or 8580 SID, a second SID, filters and the 6581's filter curve, a DigiMax, a Sound Expander (OPL2), stereo or mono.
 
 **No picture?** Hold the Next's **NMI** button for a second: HDMI changes to the next of 720p, 576p and 480p. Do it again for the one after. The choice is remembered.
 
@@ -83,6 +89,7 @@ Settings are kept in `\c64\nextc64.cfg`.
 
 - NEXTC64: Tyke (Retro Port Lab).
 - The C64: MiSTer's C64 core, from Peter Wendrich's FPGA64, with work by Sorgelig, Dar and others. Cartridges: L.C. Ashmore and Sorgelig. The REU: Sorgelig. The tape player: Dar and Slingshot. The 1541: Dar, Sorgelig, Mark McDougall and Robin Wünderlich, with Gideon Zweijtzer's 6522. 6510: T65 by Daniel Wallner and others. CIA: Rayne and slingshot. The SID's filter: from Dag Lem's reDIP-SID.
+- The Sound Expander's OPL2: JTOPL by Jose Tejada (jotego).
 - Control processor: PicoRV32 by Claire Wolf. Files: FatFs by ChaN. HDMI: hdl-util's HDMI by Sameer Puri.
 - The picture on the cores screen: from a photo by Evan-Amos (public domain, Wikimedia Commons).
 

@@ -41,6 +41,8 @@
 #define KBJOY       REG(0x33)   // the keyboard's controls (0.9): [11:0] player 1, [23:12] player 2, as core_cfg2's joystick bits
 #define PI_CTRL     REG(0x34)   // (0.11) write [0] the UART goes to the Pi's serial console, [1] the Pi memory bridge may arm, [11:8] [15:12] its waits (9, 9); read [0] a Pi's serial line is up, [1] its memory program runs, [2] with 64 MB
 #define PI_RX       REG(0x35)   // the next byte the Pi's console sent ([8] there was one, [7:0] the byte); 63 wait
+#define I2C         REG(0x2A)   // write [1:0] pull {SDA, SCL} low; read [1:0] {SDA, SCL}: the Next's real-time clock
+#define RTC_TIME    REG(0x36)   // (0.13) the time for the C64's CIAs at reset: [20] there is one, [19] PM, [18:14] hour (BCD 1-12), [13:7] minutes, [6:0] seconds (BCD)
 #define POS_CFG     REG(0x32)   // the picture's position, 7 bits each (two's complement): HDMI x, y, RGB x, y
 
 #define BTN_DRIVE  (1u << 16)   // "Drive" / DivMMC button
