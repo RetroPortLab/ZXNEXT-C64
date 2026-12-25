@@ -156,7 +156,7 @@ wire soc_sd_cs_n, soc_sd_card, soc_flash;
 assign sd_cs_n  = soc_sd_cs_n |  soc_sd_card | soc_flash;
 assign sd_cs1_n = soc_sd_cs_n | ~soc_sd_card | soc_flash;
 
-localparam FW_WORDS = 20480;    // 80 KB, 20 block RAMs (fw_a.hex ... fw_t.hex)
+localparam FW_WORDS = 22528;    // 88 KB, 22 block RAMs (fw_a.hex ... fw_v.hex)
 host_soc #(
 	.RAM_WORDS(FW_WORDS),
 `ifdef SIM_FAST

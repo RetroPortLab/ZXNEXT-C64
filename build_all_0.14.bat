@@ -3,11 +3,11 @@ setlocal enabledelayedexpansion
 rem NEXTC64 (KS3): builds the core in a fresh Vivado, then copies the
 rem bitstream to any Next SD card it finds (TBBLUE.FW or \machines), into
 rem \machines\nextc64 (made if missing, with its core.cfg and core.nxi), and
-rem makes \c64 with its folders (system for the ROMs, programs, disks, carts, tapes).  If
+rem makes \c64 with its folders (system for the ROMs, PRG, D64, CRT, TAP).  If
 rem local_sd\c64 is there (your own ROMs: never in a release or on GitHub),
 rem what the card hasn't got of it is copied too.
 rem The version is in VERSION (one line); this file is named for it
-rem (build_all_0.13.bat now) and is renamed with every one.
+rem (build_all_0.14.bat now) and is renamed with every one.
 rem It also makes the release: release\ZXNEXT-C64 v<version>\ (the files
 rem as they go on the SD card) and release\ZXNEXT-C64 v<version>.zip.
 rem Vivado's output goes to vivado\build\vivado.log too.
@@ -75,7 +75,7 @@ if exist "build\nextc64.bit" (
 	copy /y "..\sdcard\c64\readme.txt" "..\release\!REL!\c64\" >nul
 	if not exist "..\release\!REL!\c64\system\" mkdir "..\release\!REL!\c64\system"
 	copy /y "..\sdcard\c64\system\readme.txt" "..\release\!REL!\c64\system\" >nul
-	for %%F in (programs disks carts tapes) do (
+	for %%F in (PRG D64 CRT TAP) do (
 		if not exist "..\release\!REL!\c64\%%F\" mkdir "..\release\!REL!\c64\%%F"
 		copy /y "..\sdcard\c64\%%F\readme.txt" "..\release\!REL!\c64\%%F\" >nul
 	)
@@ -107,7 +107,7 @@ for %%L in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do (
 		copy /y "..\sdcard\c64\readme.txt" "%%L:\c64\" >nul
 		if not exist "%%L:\c64\system\" mkdir "%%L:\c64\system"
 		copy /y "..\sdcard\c64\system\readme.txt" "%%L:\c64\system\" >nul
-		for %%F in (programs disks carts tapes) do (
+		for %%F in (PRG D64 CRT TAP) do (
 			if not exist "%%L:\c64\%%F\" mkdir "%%L:\c64\%%F"
 			copy /y "..\sdcard\c64\%%F\readme.txt" "%%L:\c64\%%F\" >nul
 		)

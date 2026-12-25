@@ -792,17 +792,19 @@ static void prog_poll(void)
 // ------------------------------------------------------------ file list
 // (NEXTMegaCD's: only the lines on the screen are held, a window of WIN
 // entries in the scratch buffer, so a folder can hold any number of files)
-#define WIN  13
+#define WIN  39                  // (0.14) held in memory: three screens of the list, so the folder is read again only every 26 lines of scrolling
+#define VIS  13                  // lines on the screen
 #define SLOT 130
 #define SLOTP(i) ((char *)scratch + (i) * SLOT)
 #define WKEY  SLOTP(WIN)
 #define WCAND SLOTP(WIN + 1)
 #define FNAME(n) (SLOTP((n) - menu_top) + 1)
 #define ISDIR(n) (SLOTP((n) - menu_top)[0] < 2)
-static int menu_mode, menu_sel, menu_top;
+static int menu_mode, menu_sel, menu_top;   // menu_top: the place in the folder of the first entry held
+static int view_top;                        // (0.14) ... and of the first line on the screen
 static int file_count, wn, wrank;
 static uint8_t wmode, wkeyed;
-static char cur_dir[128] = "/c64/programs";
+static char cur_dir[128] = "/c64/PRG";
 
 static char *mk_entry(char *e, int cls, const char *name) { e[0] = cls; strlcpy_(e + 1, name, SLOT - 1); return e; }
 static int ecmp(const char *a, const char *b) { return a[0] != b[0] ? a[0] - b[0] : strcasecmp(a + 1, b + 1); }
@@ -875,10 +877,40 @@ static void win_start(const char *name)
 	if (name) {
 		win_load(mk_entry(WKEY, 2, name), 1);
 		menu_top = wrank;
-		if (wn) { menu_sel = menu_top; return; }
+		if (wn) { menu_sel = view_top = menu_top; return; }
 	}
 	win_load(0, 0);
-	menu_sel = menu_top = 0;
+	menu_sel = menu_top = view_top = 0;
+}
+
+// (0.14) The entries held become ones that have the screen's lines (from
+// place `top`) among them, with a screen's worth before and after where the
+// folder has them.  The folder is read through only when the lines wanted
+// are not all held: each read costs the same however many entries are kept,
+// so keeping three screens makes scrolling a long folder some 26 times less
+// work for the card than keeping one.
+static void win_show(int top)
+{
+	if (top < 0) top = 0;
+	view_top = top;
+	if (top >= menu_top && (top + VIS <= menu_top + wn || menu_top + wn >= file_count)) return;
+	if (top > menu_top) {                        // further on: from a screen before the first line wanted
+		int start = top - VIS, k = start - 1 - menu_top;
+		if (start <= 0 || k < 0 || k >= wn) {
+			if (start > 0) { win_load(SLOTP(wn - 1), 0); menu_top = wrank; if (top >= menu_top) return; }   // (not held: from the last one held)
+			win_load(0, 0); menu_top = 0;
+			return;
+		}
+		win_load(SLOTP(k), 0); menu_top = wrank;
+	}
+	else {                                       // further back: up to two screens after the first line wanted
+		int k = top + 2 * VIS - menu_top;
+		if (k >= wn) k = wn - 1;
+		if (k < 0) k = 0;
+		int e = menu_top + k;
+		win_load(SLOTP(k), 2); menu_top = e - wn;
+		if (wn < WIN || menu_top < 0) { win_load(0, 0); menu_top = 0; }
+	}
 }
 
 
@@ -1127,14 +1159,14 @@ static void draw_menu(void)
 	else {
 		draw_title(list_disks == 3 ? "Choose a tape" : list_disks == 2 ? "Choose a cartridge" : list_disks ? "Choose a disk" : "Choose a program");
 		for (int i = 0; i < 13; i++) {
-			int n = menu_top + i;
-			if (i >= wn) break;
+			int n = view_top + i;
+			if (n >= menu_top + wn) break;
 			const char *ic = ISDIR(n) ? (strcmp(FNAME(n), "..") ? IC_FOLDER : IC_PARENT) : IC_FILE;
 			const char *nm = !strcmp(FNAME(n), "..") ? "Parent folder" : is_card_name(FNAME(n)) ? drive_name(FNAME(n)) : FNAME(n);
 			if (n == menu_sel) { strlcpy_(v, scrolled(nm, 28), 29); nm = v; }
 			osd_item(2 + i, ic, nm, 0, n == menu_sel, 0);
 		}
-		osd_scrollbar(2, 13, menu_top, 13, file_count);
+		osd_scrollbar(2, 13, view_top, 13, file_count);
 		snprintf_(v, sizeof(v), " %s", cur_dir[0] ? cur_dir : "/");
 		osd_print(1, v, 0);
 		osd_style(1, ST_DIM);
@@ -1170,13 +1202,13 @@ static void open_files(int disks)
 	const char *was = disks == 3 ? tape : disks == 2 ? cart : disks ? disk : prog;
 	menu_mode = M_FILES;
 	// (0.4) where the last program (0.5: or disk) came from, else where this
-	// list was left (/c64/programs, /c64/disks to start with); /c64 if that
+	// list was left (/c64/PRG, /c64/D64 to start with); /c64 if that
 	// folder has gone
 	if (was[0]) {
 		strlcpy_(cur_dir, was, sizeof(cur_dir));
 		char *s = strrchr(cur_dir, '/'); if (s) *s = 0; else cur_dir[0] = 0;
 	}
-	else if (disks != list_disks) strcpy(cur_dir, disks == 3 ? "/c64/tapes" : disks == 2 ? "/c64/carts" : disks ? "/c64/disks" : "/c64/programs");
+	else if (disks != list_disks) strcpy(cur_dir, disks == 3 ? "/c64/TAP" : disks == 2 ? "/c64/CRT" : disks ? "/c64/D64" : "/c64/PRG");
 	list_disks = disks;
 	DIR d; if (f_opendir(&d, cur_dir[0] ? cur_dir : "/") != FR_OK) strcpy(cur_dir, "/c64"); else f_closedir(&d);
 	win_start(was[0] ? basename_(was) : 0);
@@ -1376,22 +1408,17 @@ static __attribute__((noinline)) void menu_key(int k)
 		switch (k) {
 		case MK_UP:
 			if (menu_sel <= 0) break;
-			if (--menu_sel < menu_top) {
-				int e = menu_top + wn - 1;
-				win_load(SLOTP(wn - 1), 2); menu_top = e - wn;
-				if (wn < WIN) { win_load(0, 0); menu_top = 0; }
-			}
+			if (--menu_sel < view_top) win_show(view_top - 1);
 			break;
 		case MK_DOWN:
 			if (menu_sel >= file_count - 1) break;
-			if (++menu_sel >= menu_top + wn) { win_load(SLOTP(0), 0); menu_top++; }
+			if (++menu_sel >= view_top + VIS) win_show(view_top + 1);
 			break;
 		case MK_LEFT:
-			if (menu_top < WIN) win_start(0);
-			else { win_load(SLOTP(0), 2); menu_top -= wn; menu_sel = menu_top; }
+			win_show(view_top - VIS); menu_sel = view_top;
 			break;
 		case MK_RIGHT:
-			if (menu_top + wn < file_count) { menu_top += wn; win_load(SLOTP(wn - 1), 0); menu_sel = menu_top; }
+			if (view_top + VIS < file_count) { win_show(view_top + VIS); menu_sel = view_top; }
 			else if (file_count) menu_sel = file_count - 1;
 			break;
 		case MK_ESC: case MK_BACK: menu_mode = M_MAIN; menu_sel = list_disks == 3 ? MI_TAPE : list_disks == 2 ? MI_CART : list_disks ? MI_DISK : MI_PROG; break;
@@ -1547,7 +1574,7 @@ int main(void)
 	if (sd_mounted) {
 		// (0.4) the folders for each kind of file, made if they aren't there
 		FILINFO fi;
-		if (f_stat("/c64", &fi) == FR_OK) { f_mkdir("/c64/programs"); f_mkdir("/c64/disks"); f_mkdir("/c64/carts"); f_mkdir("/c64/tapes"); }
+		if (f_stat("/c64", &fi) == FR_OK) { f_mkdir("/c64/PRG"); f_mkdir("/c64/D64"); f_mkdir("/c64/CRT"); f_mkdir("/c64/TAP"); }
 	}
 	input_keymap(keys);
 	input_spectrum_keys(1);

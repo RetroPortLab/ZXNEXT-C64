@@ -2,6 +2,18 @@
 
 A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.3 was built in Vivado 2026.2 on 24 Dec 2026: timing met (worst slack +0.197 ns), 11,237 LUTs (54 %), 24.5 block RAM tiles, 24 DSPs, DRC with no errors; corever reads 0.03.00. It is on the Next's SD card (E:\\machines\\nextc64). Not yet tried on a Next.** (0.2 stopped in Vivado at once: a `default_nettype none in sid_dac.sv.) The Next already has an official C64 core; this one is from MiSTer's (MiSTer-devel/C64_MiSTer ba3d793, 18 Dec 2026), and is installed in \machines\nextc64 so as not to touch another's folder.
 
+## 0.14 (25 Dec 2026, not yet built): the file list reads the folder far less often
+- The list kept only the 13 lines on the screen, and read the whole folder again for every line scrolled past the screen's edge. It now keeps 39 entries (WIN) and shows 13 of them (VIS, view_top); win_show() reads the folder again only when the lines wanted are not all held, keeping a screen's worth each side: once every 26 lines.
+- scratch 2,560 to 5,376 bytes. That did not fit: the firmware's memory was down to about 2.5 KB of stack in 0.13 (text 67.8 KB + bss 11.4 KB of 80 KB). Firmware memory 80 KB to 88 KB (22 block RAMs, fw_a to fw_v): now 82.2 KB used, 7.9 KB for the stack.
+- sim/system/build.sh removes its old binary first.
+- Folders renamed to the ones Tyke made on his card: /c64/PRG, D64, CRT, TAP (firmware, sdcard readmes, build_all). The firmware no longer makes the old four.
+
+Checked:
+- sim/menu with a card image of 300 long-named programs: 310 lines down past the end, down then up, pages both ways, and two sets of 400 random moves all show the right 13 lines and the right selection at every look (/tmp/listtest.py, not kept in the repository).
+- sim/system (the firmware in its 88 KB, before the folders were renamed): the disk run passes, 0 SRAM rule breaks. sim/menu: the lists open in /c64/PRG and /c64/D64.
+- Card reads for 300 lines down: 54,046 before, 3,743 now (14 times fewer).
+- Not checked: the jump by letter followed by scrolling (the harness has no letter keys); a real card's speed.
+
 ## 0.13 (25 Dec 2026, not yet built): OPL2, the clock, a tape counter on screen
 - Sound Expander: jotego's jtopl2 (rtl/jtopl, NEXTDOSVAULT's copy, GPL-3; it is an OPL2, which is what the C64's Sound Expander had) in c64_machine at DF40 (register), DF50 (data), DF60 (status). 3.58 MHz as a clock enable (7447 or 7168 / 65536 of clk_sys). core_cfg5 [16]; mixed into both sides with the SIDs. With it on, the REU does not answer at DF40-DF7F.
 - Clock: fw/rtc.c (NEXTAtariSTE's) reads the Next's DS1307 before each C64 start and writes host_soc 0x36 RTC_TIME; mos6526.v takes it as its time of day at reset and lets it run (new `rtc` port, through fpga64_sid_iec.vhd and c64_ports.vhd). Setting "clock", on by default.

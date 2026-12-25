@@ -1,8 +1,13 @@
-# NEXTC64 0.13
+# NEXTC64 0.14
 
 A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Retro Port Lab).
 
 **An early version.** It loads programs (.prg), disks (.d64 and .g64), cartridges (.crt) and tapes (.tap) from the SD card.
+
+## New in 0.14
+
+- The folders are now `\c64\PRG`, `\c64\D64`, `\c64\CRT` and `\c64\TAP` (they were programs, disks, carts and tapes). The old ones can be deleted, or left: files in any folder still work.
+- Scrolling a folder with a great many files is much faster: the card is read again only every 26 lines, not at every line.
 
 ## New in 0.13
 
@@ -32,11 +37,11 @@ A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Re
 
 ## New in 0.8
 
-- Tapes. Put .tap files in `\c64\tapes`, choose one with **Tape** in the menu, and **Load and run the tape** starts it. Tapes of any length.
+- Tapes. Put .tap files in `\c64\TAP`, choose one with **Tape** in the menu, and **Load and run the tape** starts it. Tapes of any length.
 
 ## New in 0.7
 
-- Cartridges. Put .crt files in `\c64\carts` and choose one with **Cartridge** in the menu: the C64 restarts with it plugged in. Game cartridges up to 1 MB (Ocean, Magic Desk, C64 Games System, EasyFlash and others) and utility cartridges (Action Replay, Final Cartridge, Epyx FastLoad and others).
+- Cartridges. Put .crt files in `\c64\CRT` and choose one with **Cartridge** in the menu: the C64 restarts with it plugged in. Game cartridges up to 1 MB (Ocean, Magic Desk, C64 Games System, EasyFlash and others) and utility cartridges (Action Replay, Final Cartridge, Epyx FastLoad and others).
 - A GeoRAM (2 MB) can be plugged in instead, on the Machine page (Expansion).
 
 ## New in 0.6
@@ -45,7 +50,7 @@ A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Re
 
 ## New in 0.5
 
-- A 1541 disk drive. Put .d64 or .g64 disks in `\c64\disks`, choose one with **Disk** in the menu, and **Load and run the disk** starts it. What the C64 saves is written back to the disk file.
+- A 1541 disk drive. Put .d64 or .g64 disks in `\c64\D64`, choose one with **Disk** in the menu, and **Load and run the disk** starts it. What the C64 saves is written back to the disk file.
 - The drive needs its own ROM, which you add to `\c64\system` (see Installing). For JiffyDOS, put its KERNAL and its 1541 ROM together in a folder there.
 
 ## Installing
@@ -53,7 +58,7 @@ A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Re
 1. Copy the `machines` and `c64` folders to the root of your Next's SD card.
 2. Put the C64's ROMs (BASIC, KERNAL and character ROM) in `\c64\system`. None come with the core. The files are recognised by what is in them, so their names don't matter; the ones that come with the VICE emulator work as they are.
 3. For disks, put the 1541's ROM (16 KB) in `\c64\system` as well. The one that comes with the VICE emulator works as it is. Without it there is no drive, and programs still load.
-4. Put your programs in `\c64\programs` and your disks in `\c64\disks`. (There are folders for cartridges and tapes too, for later versions. Files in other folders still work.)
+4. Put your programs in `\c64\PRG` and your disks in `\c64\D64`. (Cartridges go in `\c64\CRT` and tapes in `\c64\TAP`. Files in other folders still work.)
 5. Start the Next, hold **C** for the cores list, and choose **NEXTC64**. (It has its own folder, `machines\nextc64`, so another C64 core on the card stays as it is.)
 
 ## Using it
