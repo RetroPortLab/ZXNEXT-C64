@@ -872,15 +872,22 @@ static void win_load(const char *key, int mode)
 	f_closedir(&d);
 }
 
-static void win_start(const char *name)
+static char     find[24];          // (0.15) what has been typed to find a name in the list
+static uint8_t  find_n;
+static uint32_t find_t;
+#define FIND_MS 1500
+
+// the list from `name` on (1), or from its start if there is no name or nothing from it on (0)
+static int win_start(const char *name)
 {
 	if (name) {
 		win_load(mk_entry(WKEY, 2, name), 1);
 		menu_top = wrank;
-		if (wn) { menu_sel = view_top = menu_top; return; }
+		if (wn) { menu_sel = view_top = menu_top; return 1; }
 	}
 	win_load(0, 0);
 	menu_sel = menu_top = view_top = 0;
+	return 0;
 }
 
 // (0.14) The entries held become ones that have the screen's lines (from
@@ -1172,7 +1179,11 @@ static void draw_menu(void)
 		osd_style(1, ST_DIM);
 		osd_rule(1);
 		if (!file_count) osd_item(3, 0, list_disks == 3 ? "No .tap tapes here" : list_disks == 2 ? "No .crt cartridges here" : list_disks ? "No .d64 or .g64 disks here" : "No .prg files here", 0, 0, 0);
-		draw_footer(list_disks == 3 ? ".tap tapes" : list_disks == 2 ? ".crt cartridges" : list_disks ? ".d64 and .g64 disks" : ".prg programs", 0);
+		if (find_n && millis() - find_t <= FIND_MS) { snprintf_(v, sizeof(v), "Find: %s", find); draw_footer(v, 0); }
+		else {
+			find_n = 0;
+			draw_footer(list_disks == 3 ? ".tap tapes" : list_disks == 2 ? ".crt cartridges" : list_disks ? ".d64 and .g64 disks" : ".prg programs", 0);
+		}
 	}
 	osd_update();
 }
@@ -1405,6 +1416,7 @@ static __attribute__((noinline)) void menu_key(int k)
 		}
 	}
 	else {
+		if (k >= 0x100 || k < ' ') find_n = 0;
 		switch (k) {
 		case MK_UP:
 			if (menu_sel <= 0) break;
@@ -1471,7 +1483,15 @@ static __attribute__((noinline)) void menu_key(int k)
 			}
 			break;
 		default:
-			if (k > 0 && k < 0x100) { char l[2] = { (char)k, 0 }; win_start(l); }
+			// (0.15) the letters typed one after another find a name: C, then O
+			// within a second and a half, goes to the first "Co..."; a pause, or
+			// any other key, starts a new search
+			if (k >= ' ' && k < 0x7F) {
+				if (millis() - find_t > FIND_MS) find_n = 0;
+				if (find_n < sizeof(find) - 1) find[find_n++] = (char)k;
+				find[find_n] = 0; find_t = millis();
+				if (!win_start(find) && find_n > 1) { find[--find_n] = 0; win_start(find); }   // (nothing that far on: the letter is not taken)
+			}
 			break;
 		}
 	}

@@ -1,8 +1,12 @@
-# NEXTC64 0.14
+# NEXTC64 0.15
 
 A Commodore 64 for the ZX Spectrum Next (KS3, board Issue 5): a core by Tyke (Retro Port Lab).
 
 **An early version.** It loads programs (.prg), disks (.d64 and .g64), cartridges (.crt) and tapes (.tap) from the SD card.
+
+## New in 0.15
+
+- Finding a file by typing: in a file list, type the first letters of a name one after another (C, then O, goes to the first name beginning "Co"). The bottom line shows what you have typed. A pause of a second and a half, or any other key, starts a new search.
 
 ## New in 0.14
 

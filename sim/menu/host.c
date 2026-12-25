@@ -41,7 +41,16 @@ int main(int argc, char **argv)
 		case 'V': REG(0x0D) = 1u << 17; usleep(150000); REG(0x0D) = 0; usleep(60000); continue;   // the NMI button held
 		case '?': usleep(60000); osd_dump(); continue;
 		case 'W': usleep(1000000); continue;
-		default: continue;
+		default: {
+			// a lower-case letter: that key of the Next's keyboard (row * 7 + column, as fw/input.c)
+			static const char *rows[8] = { " zxcv", "asdfg", "qwert", "12345", "09876", "poiuy", " lkjh", "  mnb" };
+			int at = -1;
+			for (int r = 0; r < 8 && at < 0; r++) for (int c = 0; c < 5; c++) if (rows[r][c] == *s && *s != ' ') at = r * 7 + c;
+			if (at < 0) continue;
+			if (at < 32) REG(0x06) = 1u << at; else REG(0x07) = 1u << (at - 32);
+			usleep(8000); REG(0x06) = 0; REG(0x07) = 0; usleep(12000);   // (the clock runs 20 times as fast: 20 ms is 0.4 s to the firmware)
+			continue;
+		}
 		}
 		REG(0x0D) = bit; usleep(8000); REG(0x0D) = 0; usleep(*s == 'E' ? 400000 : 60000);
 	}

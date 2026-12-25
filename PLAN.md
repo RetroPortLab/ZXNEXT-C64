@@ -2,6 +2,14 @@
 
 A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.3 was built in Vivado 2026.2 on 24 Dec 2026: timing met (worst slack +0.197 ns), 11,237 LUTs (54 %), 24.5 block RAM tiles, 24 DSPs, DRC with no errors; corever reads 0.03.00. It is on the Next's SD card (E:\\machines\\nextc64). Not yet tried on a Next.** (0.2 stopped in Vivado at once: a `default_nettype none in sid_dac.sv.) The Next already has an official C64 core; this one is from MiSTer's (MiSTer-devel/C64_MiSTer ba3d793, 18 Dec 2026), and is installed in \machines\nextc64 so as not to touch another's folder.
 
+## 0.15 (25 Dec 2026, not yet built): find a file by typing its first letters
+- Firmware only. In a file list the characters typed are gathered (find[], up to 23) while they come within 1.5 s of each other, and the list goes to the first file from those letters on (win_start, which now says whether anything was found). A letter that leaves nothing from there on is not taken. Any other key or a pause starts again. The footer shows "Find: co".
+- sim/menu/host.c: lower-case letters and digits in the key string press that key of the Next's keyboard.
+
+Checked (sim/menu, the 300-file card image, its files now in /c64/PRG):
+- "ch" goes to the first Charlie, "br" bravo, "ju" juliet, "ya" Yankee, "mik" Mike; "zz" stays at the first zulu with "Find: z"; scrolling up from a found place shows the right lines. The scrolling test (lines, pages, random) passes again.
+- Not checked: the whole core (the change is in the menu only; sim/system not run again), a PS/2 keyboard's letters (the harness presses the Next's keys).
+
 ## 0.14 (25 Dec 2026, not yet built): the file list reads the folder far less often
 - The list kept only the 13 lines on the screen, and read the whole folder again for every line scrolled past the screen's edge. It now keeps 39 entries (WIN) and shows 13 of them (VIS, view_top); win_show() reads the folder again only when the lines wanted are not all held, keeping a screen's worth each side: once every 26 lines.
 - scratch 2,560 to 5,376 bytes. That did not fit: the firmware's memory was down to about 2.5 KB of stack in 0.13 (text 67.8 KB + bss 11.4 KB of 80 KB). Firmware memory 80 KB to 88 KB (22 block RAMs, fw_a to fw_v): now 82.2 KB used, 7.9 KB for the stack.
