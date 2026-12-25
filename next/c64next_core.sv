@@ -83,6 +83,10 @@ module c64next_core
 	output        joy_sel,
 	input   [2:0] buttons_n,
 	output        uart_tx,
+	// (0.11) the Raspberry Pi accelerator header
+	input  [27:0] pi_in,
+	output [27:0] pi_out,
+	output [27:0] pi_oe,
 
 	// video (to video_c64, clk_sys)
 	output  [5:0] vid_r, vid_g, vid_b,
@@ -118,6 +122,11 @@ wire  [5:0] joy_l, joy_r, ext_l, ext_r;
 wire [31:0] core_cfg, core_cfg2, core_cfg3, core_cfg4, core_cfg5, core_cfg6, core_cfg8;
 wire [31:0] core_status3;
 wire        soc_uart_tx;
+// (0.11) the Pi: its console's TXD (GPIO 14), and the memory bridge's state
+wire [15:0] pi_ctrl;
+wire        pi_present, pi_big;
+reg         pi_txd0 = 1, pi_txd = 1;
+always @(posedge clk_sys) begin pi_txd0 <= pi_in[14]; pi_txd <= pi_txd0; end
 wire  [7:0] post_code;
 wire        dl_req_t;
 reg         dl_ack_t = 0;
@@ -178,6 +187,8 @@ host_soc #(
 	.buttons      (btn_s2),
 	.joy_raw      ({ext_r[5], ext_l[5], ext_r[4:0], joy_r, ext_l[4:0], joy_l}),
 	.uart_tx      (soc_uart_tx),
+	.pi_ctrl      (pi_ctrl),
+	.pi_status    ({1'b0, pi_big, pi_present, pi_txd}),
 	.i2c_in       (2'b11),
 	.i2c_low      (i2c_low),
 	.post_code    (post_code),
@@ -378,6 +389,28 @@ wire [17:0] sid_l, sid_r;
 reg         h_req = 0, dl_d = 0;
 wire        h_ack;
 wire [15:0] h_q;
+// (0.11) the 16 MB REU's memory is on the Next's Pi Zero: NEXTAmiga's Pi
+// memory bridge (next/pi_bridge.v, unchanged; its pager is not used) with
+// pi/piram.c on the Pi.  A byte of the REU is half of one of its words (the
+// even address the high one).  With no Pi program running every read is FF.
+wire        pm_req, pm_ack, pm_we;
+wire [23:0] pm_a;
+wire  [7:0] pm_d;
+wire [15:0] pm_q;
+wire [27:0] pb_out, pb_oe;
+pi_bridge pi_bridge
+(
+	.clk(clk_sys), .reset(core_reset),
+	.req_t(pm_req), .ack_t(pm_ack), .addr({2'b00, pm_a[23:1]}), .we(pm_we), .u_n(pm_a[0]), .l_n(~pm_a[0]),
+	.wdata({pm_d, pm_d}), .fetch(1'b0), .rdata(pm_q),
+	.enable(pi_ctrl[1]), .setup_n(pi_ctrl[11:8]), .latch_n(pi_ctrl[15:12]), .present(pi_present), .big(pi_big),
+	.pg_en(1'b0), .gap(4'd0), .pg_on(), .s_req(), .s_ack(1'b0), .s_addr(), .s_we(), .s_u_n(), .s_l_n(), .s_wdata(), .s_rdata(16'd0),
+	.pi_in(pi_in), .pi_out(pb_out), .pi_oe(pb_oe)
+);
+// GPIO 15 is the Pi console's RXD: the firmware's UART while it types there
+assign pi_out = {pb_out[27:16], soc_uart_tx, pb_out[14:0]};
+assign pi_oe  = {pb_oe[27:16], pi_ctrl[0], pb_oe[14:0]};
+
 c64_machine c64
 (
 	.clk_sys(clk_sys), .reset(core_reset), .ntsc(cfg[1]), .pause(paused),
@@ -392,6 +425,7 @@ c64_machine c64
 	.cart_id(cart_id), .cart_exrom(cart_exrom), .cart_game(cart_game), .cart_loading(cart_loading),
 	.cart_bank_wr(cart_bank_wr), .cart_bank_num(cart_bank[7:0]), .cart_bank_addr(cart_bank[15:8]), .cart_bank_hi(cart_bank[16]), .cart_bank_16k(cart_bank[17]),
 	.cart_button(k_cart), .reu_cfg(k_reu),
+	.pi_req_t(pm_req), .pi_ack_t(pm_ack), .pi_a(pm_a), .pi_we(pm_we), .pi_d(pm_d), .pi_q(pm_q),
 	.digimax(k5[15:14]), .dac_l(dac_l), .dac_r(dac_r),
 	.user_pb_o(u_pb_o), .user_pb_i(k5[19] ? par_d : 8'hFF), .user_pc2_n(u_pc2_n), .user_flag2_n(k5[19] ? par_s : 1'b1),
 	.sid_cfg({k5[9:8], k5[9:8]}), .sid_fc_off(k5[10] ? 13'h600 - {k5[13:11], 7'd0} : 13'd0),

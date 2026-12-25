@@ -77,8 +77,17 @@ module c64next_top
 
 	// the configuration flash: not used (deselected)
 	output        flash_cs_n_o,
-	inout   [3:0] flash_d_io        // D00 (MOSI), D01 (MISO), D02, D03
+	inout   [3:0] flash_d_io,       // D00 (MOSI), D01 (MISO), D02, D03
+
+	// (0.11) the Raspberry Pi accelerator header (GPIO n = accel_io[n])
+	inout  [27:0] accel_io
 );
+
+wire [27:0] pi_out, pi_oe;
+genvar pg;
+generate for (pg = 0; pg < 28; pg = pg + 1) begin : pi_pins
+	assign accel_io[pg] = pi_oe[pg] ? pi_out[pg] : 1'bz;
+end endgenerate
 
 assign audioint_o   = 1'b0;
 assign esp_tx_o     = 1'b1;
@@ -179,6 +188,9 @@ c64next_core core
 	.joy_sel     (joysel_o),
 	.buttons_n   ({btn_reset_n_i, btn_multiface_n_i, btn_divmmc_n_i}),
 	.uart_tx     (joyp7_o),
+	.pi_in       (accel_io),
+	.pi_out      (pi_out),
+	.pi_oe       (pi_oe),
 	.vid_r       (vid_r),
 	.vid_g       (vid_g),
 	.vid_b       (vid_b),

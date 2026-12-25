@@ -2,6 +2,20 @@
 
 A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.3 was built in Vivado 2026.2 on 24 Dec 2026: timing met (worst slack +0.197 ns), 11,237 LUTs (54 %), 24.5 block RAM tiles, 24 DSPs, DRC with no errors; corever reads 0.03.00. It is on the Next's SD card (E:\\machines\\nextc64). Not yet tried on a Next.** (0.2 stopped in Vivado at once: a `default_nettype none in sid_dac.sv.) The Next already has an official C64 core; this one is from MiSTer's (MiSTer-devel/C64_MiSTer ba3d793, 18 Dec 2026), and is installed in \machines\nextc64 so as not to touch another's folder.
 
+## 0.11 (25 Dec 2026, not yet built): a 16 MB REU with its memory on the Pi
+- next/pi_bridge.v and pi/piram.c are NEXTAmiga's Pi memory link, both unchanged (the bridge's pager is tied off). The Pi header's pins are in the top level and the constraints (as NEXTAtariTT's: pull-downs on GPIO 14, 24, 25).
+- rtl/c64/reu.v: one line more, `ram_go` (an access of its RAM starts). With reu_cfg 3 c64_machine sends each byte to the bridge and gives the REU its "cycle" when the answer is back; the C64's processor is stopped for the transfer anyway. A REU byte is half of a Pi word (even address the high byte).
+- host_soc: 0x34 PI_CTRL and 0x35 PI_RX (NEXTAtariTT's console receiver); the UART goes to GPIO 15 while the firmware types.
+- Firmware: fw/pi_con.h (NEXTAtariTT's) and fw/pi_prog.h (pi/build.sh: the program, 3,240 bytes, as base64). Expansion has a fifth value, "REU 16 MB (Pi)". The program is started in c64_start when it is chosen and not yet running, and then left running. Firmware 66,496 bytes of 81,920.
+- Speed: a write is two steps on the header and a read three, each at least nine clocks plus the Pi's answer: about 1.5 to 3 microseconds a byte against a real REU's one (estimate; Ludicrous gives about 1 microsecond a word for its own link).
+- A faster way, not done: the bridge's pager, with a pool of 4 KB pages in the SRAM's 2 MB that the smaller REUs use.
+
+Checked:
+- sim/reupi: the C64, the bridge and the real piram.c (run in a thread against a model of the Pi's GPIO): the program announces itself (64 MB), 16 bytes are stashed at the REU's F12345, found there in the Pi's memory, cleared in the C64 and fetched back right; status 50. With no Pi program: no hang, the fetch gives FF.
+- sim/cart reu2 and sim/system (the disk test) again; sim/menu: the Expansion line's five values. tools/elab_check.py (core and top level): no errors.
+- Not checked: a real Pi, the firmware's talk with the Pi's console in this core (it is NEXTAtariTT's code), transfers longer than 16 bytes, NTSC.
+- Estimate: the bridge about 210 LUTs, no block RAM; with the console receiver about 300 more than 0.10 (about 15,700 to 16,200, 75 to 78 %).
+
 ## 0.10 (24 Dec 2026, not yet built): parallel cable, DigiMax, paddles, SID filter settings
 - 1541: MiSTer's parallel port and its 8 KB of RAM at 8000 are back in c1541_logic (`ext_en`), joined to the C64's user port (PB, PC2, FLAG2) in the core. On when the drive's ROM is a 32 KB one (firmware HAVE_PAR, core_cfg5 [19]).
 - DigiMax in c64_machine (four DACs at DE00 or DF00; one, two or four channels by which have been written), mixed into the sound with the SIDs.

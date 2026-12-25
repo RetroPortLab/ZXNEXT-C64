@@ -32,8 +32,8 @@ static char prog[PATH_LEN];      // the program last loaded (a .prg)
 static char disk[PATH_LEN];      // the disk in the drive (a .d64 or .g64)
 static char cart[PATH_LEN];      // the cartridge in the port (a .crt)
 static char tape[PATH_LEN];      // the tape in the recorder (a .tap)
-static uint8_t georam;           // in the port when no cartridge is: 0 nothing, 1 a 2 MB GeoRAM, 2 a 512 KB REU, 3 a 2 MB REU
-static const char *const exp_names[4] = { "none", "GeoRAM 2 MB", "REU 512 KB", "REU 2 MB" };
+static uint8_t georam;           // in the port when no cartridge is: 0 nothing, 1 a 2 MB GeoRAM, 2 a 512 KB REU, 3 a 2 MB REU, 4 a 16 MB REU whose memory is the Pi's
+static const char *const exp_names[5] = { "none", "GeoRAM 2 MB", "REU 512 KB", "REU 2 MB", "REU 16 MB (Pi)" };
 static uint8_t sid_curve, sid_tune, digimax;   // the 6581's filter: 0 usual, 1-3 other curves, 4 adjustable by sid_tune (0-7); a DigiMax: 1 at DE00, 2 at DF00
 static uint8_t drive_light = 1;  // the drive's light and track shown on the screen
 static uint8_t last_disk;        // the last thing started: 0 a program, 1 the disk, 2 the tape
@@ -81,7 +81,7 @@ static uint8_t hdmi_audio = 1;
 static uint8_t autoload = 0;     // (0.8: off on a new install) start with the program that was in
 
 static int running;              // the C64 is started
-static char status_msg[34];
+static char status_msg[36];
 static char sys_info[34];        // what was loaded, for the menu
 
 static const char *cfg_name(void) { return "/c64/nextc64.cfg"; }
@@ -100,7 +100,7 @@ static const struct { const char *key; uint8_t *v; uint8_t max; } cfg_num[] = {
 	{ "job_x", &job[4], JOBS - 1 }, { "job_a", &job[5], JOBS - 1 }, { "job_start", &job[6], JOBS - 1 }, { "job_mode", &job[7], JOBS - 1 },
 	{ "aspect43", &aspect43, 1 }, { "scanlines", &scanlines, 3 }, { "crt_mask", &crt_mask, 2 }, { "composite_blend", &cblend, 1 },
 	{ "lowpass", &lowpass, 2 }, { "hdmi_audio", &hdmi_audio, 1 }, { "autoload", &autoload, 1 },
-	{ "last_was_disk", &last_disk, 2 }, { "drive_light", &drive_light, 1 }, { "sid_curve", &sid_curve, 4 }, { "sid_tune", &sid_tune, 7 }, { "digimax", &digimax, 2 }, { "expansion", &georam, 3 },
+	{ "last_was_disk", &last_disk, 2 }, { "drive_light", &drive_light, 1 }, { "sid_curve", &sid_curve, 4 }, { "sid_tune", &sid_tune, 7 }, { "digimax", &digimax, 2 }, { "expansion", &georam, 4 },
 	{ "keys_by_character", &kb_chars, 1 }, { "pc_keyboard_us", &kb_pc_us, 1 },
 };
 #define CFG_NUMS (sizeof(cfg_num) / sizeof(cfg_num[0]))
@@ -490,6 +490,66 @@ static __attribute__((noinline)) int cart_apply(void)
 	return 0;
 }
 
+// ------------------------------------------------------------ the Pi's memory (0.11)
+// "REU 16 MB (Pi)": the REU's memory is on the Next's Pi Zero (next/pi_bridge.v,
+// pi/piram.c: NEXTAmiga's).  The program is typed into the Pi's serial console
+// as base64 and started; once it runs it is left running (the REU keeps what
+// is in it until the Next is switched off).  pi_why: why it did not start.
+#include "pi_prog.h"
+#define PI_WAITS 0x9900u                       // the bridge's two waits (9 and 9 clocks, as NEXTAmiga's)
+static char    pi_why[36];
+static uint8_t pc_armed, pc_gave_up;
+static void draw_footer(const char *text, int warn);
+static void pc_feed(int c);
+static int  pc_rx(void) { uint32_t v = PI_RX; return (v & 0x100) ? (int)(v & 0xFF) : -1; }
+static void pc_tx(uint8_t c) { while (UART & 1) { int r = pc_rx(); if (r >= 0) pc_feed(r); } UART = c; }
+static uint32_t pc_ms(void) { return MS_TIMER; }
+// a key gives up, once all keys have been up
+static int pc_abort(void)
+{
+	if (pc_gave_up) return 1;
+	if (!(KEYB_LO | KEYB_HI)) { pc_armed = 1; return 0; }
+	if (pc_armed) pc_gave_up = 1;
+	return pc_gave_up;
+}
+static void pc_note(const char *t) { if (osd_visible()) { draw_footer(t, 0); osd_update(); } }
+#include "pi_con.h"
+
+static int pi_running(void) { return (PI_CTRL & 2) != 0; }
+
+static void pi_start(void)
+{
+	pi_why[0] = 0;
+	if (pi_running()) return;
+	PI_CTRL = PI_WAITS;                            // the bridge off while the program is started
+	if (!(PI_CTRL & 1)) { strlcpy_(pi_why, "No Pi answers: the REU is empty", sizeof(pi_why)); return; }
+	int shown = osd_visible();                     // (at the start the menu is shut: its box says what is going on)
+	if (!shown) { osd_clear(); osd_print(0, " NEXTC64: REU 16 MB (Pi)", 0); osd_show(1); }
+	pc_armed = pc_gave_up = 0;
+	while (UART & 1) ;
+	PI_CTRL = PI_WAITS | 1;                        // from here the UART types into the Pi
+	if (pc_setup() && (pc_note("Copying the memory program"), pc_upload_prog(pi_prog_b64, PI_PROG_BYTES))) {
+		pc_note("Starting the Pi's memory");
+		while (UART & 1) ;
+		PI_CTRL = PI_WAITS | 3;                    // the bridge may arm when the program announces itself
+		pc_puts("chmod 755 $D/anpiram && $D/anpiram\r");
+		while (UART & 1) ;
+		PI_CTRL = PI_WAITS | 2;
+		uint32_t t0 = MS_TIMER;
+		while (!pi_running() && MS_TIMER - t0 < 3000) ;
+	}
+	if (!pi_running()) {
+		while (UART & 1) ;
+		PI_CTRL = PI_WAITS;
+		const char *t = pc_tail; while (*t == ' ') t++;
+		if (pc_gave_up) strlcpy_(pi_why, "Pi: given up", sizeof(pi_why));
+		else if (!pc_seen) strlcpy_(pi_why, "Pi: its console is silent", sizeof(pi_why));
+		else snprintf_(pi_why, sizeof(pi_why), "Pi (%c): %s", pc_step, t);
+	}
+	if (!shown) osd_show(0);
+	printf_("pi: memory program %s\n", pi_running() ? "running" : pi_why);
+}
+
 static int c64_start(void)
 {
 	status_msg[0] = 0;
@@ -505,6 +565,7 @@ static int c64_start(void)
 	for (uint32_t i = 0; i < 0x8000; i++) DL_DATA = i & 32 ? 0xFFFF : 0;
 	sram_wait();
 	cart_apply();                // (if it can't be used the C64 starts without it, and status_msg says why)
+	if (georam == 4 && !cart[0]) { pi_start(); if (pi_why[0] && !status_msg[0]) strlcpy_(status_msg, pi_why, sizeof(status_msg)); }
 	cfg_shadow |= CC_RUN; core_write();
 	running = 1;
 	return 1;
@@ -1171,7 +1232,7 @@ static __attribute__((noinline)) void menu_key(int k)
 			case HI_TSPEED: tspeed = step3(tspeed, k); break;
 			case HI_MOUSE:  mouse = (mouse + (k == MK_LEFT ? 4 : 1)) % 5; break;
 			case HI_LIGHT:  drive_light = !drive_light; break;
-			case HI_GEO:    georam = (georam + (k == MK_LEFT ? 3 : 1)) & 3; cart_in = 0; mach_dirty = 1; break;
+			case HI_GEO:    georam = (georam + (k == MK_LEFT ? 4 : 1)) % 5; cart_in = 0; mach_dirty = 1; break;
 			case HI_RUN:    autorun = !autorun; break;
 			case HI_PAUSE:  pause_menu = !pause_menu; break;
 			case HI_AUTO:   autoload = !autoload; break;

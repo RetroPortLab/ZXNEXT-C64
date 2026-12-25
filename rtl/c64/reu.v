@@ -23,6 +23,7 @@ module reu
 	output reg  [7:0] ram_dout,
 	input       [7:0] ram_din,
 	output reg        ram_we,
+	output reg        ram_go,   // NEXTC64 0.11: one clock, as an access of the RAM starts (for memory that takes its time)
 	
 	input      [15:0] cpu_addr,
 	input       [7:0] cpu_dout,
@@ -73,6 +74,7 @@ always @(posedge clk) begin
 	reg        error;
 	
 	irq <= (|(status[6:5] & intr[6:5])) & intr[7];
+	ram_go <= 0;
 
 	error = !op_act[0] && data[0] != data[1];
 	addr_mask = ((cfg == 1) ? 24'h7FFFF : (cfg == 2) ? 24'h1FFFFF : 24'hFFFFFF);
@@ -170,6 +172,7 @@ always @(posedge clk) begin
 					end
 					else if(op_dev) begin
 						if (~ram_cycle) begin
+							ram_go    <= 1;
 							ram_addr  <= {1'b1, addr_ram};
 							ram_we    <= op_act[0];
 							ram_dout  <= data[op_dat];

@@ -87,6 +87,11 @@ module host_soc #(
 	input      [23:0] joy_raw,
 
 	output reg        uart_tx = 1,
+	// (0.11) the Pi: 0x34 PI_CTRL write [0] the UART goes to the Pi's console, [1] the memory bridge may arm,
+	// [11:8] and [15:12] its two waits; read [0] a Pi's serial line is up, [1] its memory program runs, [2] with 64 MB.
+	// 0x35 PI_RX: the next byte the Pi's console sent ([8] there was one); 63 wait.
+	output reg [15:0] pi_ctrl = 16'h9900,
+	input       [3:0] pi_status,
 	output reg  [7:0] post_code = 0,
 	output            trap,
 	output reg  [7:0] misc = 0,
@@ -253,6 +258,32 @@ reg [31:0] bacc = 0, bout = 0;
 reg        bout_v = 0, bpend = 0;
 reg [15:0] bcrc = 0;
 
+// ---------------------------------------------------------------- what the Pi says
+// (pi_status[0] is its TXD, synchronised; 115200 8N1; as NEXTAtariTT's)
+reg  [7:0] prx_fifo [0:63];
+reg  [5:0] prx_wp = 0, prx_rp = 0;
+reg  [9:0] prx_div = 0;
+reg  [3:0] prx_n = 0;                // 10: the start bit, 9-2: data, 1: stop
+reg  [7:0] prx_sr = 0;
+reg        prx_d = 1;
+wire       prx_in = pi_status[0];
+always @(posedge clk) begin
+	prx_d <= prx_in;
+	if (prx_n == 4'd0) begin
+		if (prx_d & ~prx_in) begin prx_n <= 4'd10; prx_div <= (UART_DIV + 1) / 2; end   // to the middle of the start bit
+	end
+	else if (prx_div == 10'd0) begin
+		prx_div <= UART_DIV;
+		prx_n   <= prx_n - 4'd1;
+		if (prx_n == 4'd10) begin if (prx_in) prx_n <= 4'd0; end            // a glitch, not a start bit
+		else if (prx_n == 4'd1) begin
+			if (prx_in && (prx_wp + 6'd1) != prx_rp) begin prx_fifo[prx_wp] <= prx_sr; prx_wp <= prx_wp + 6'd1; end
+		end
+		else prx_sr <= {prx_in, prx_sr[7:1]};
+	end
+	else prx_div <= prx_div - 10'd1;
+end
+
 // ---------------------------------------------------------------- UART (115200 8N1)
 reg  [9:0] uart_sr = 10'h3FF;
 reg  [3:0] uart_n = 0;
@@ -376,6 +407,7 @@ always @(posedge clk) begin
 				6'h31: core_cfg6 <= mem_wdata;
 				6'h32: core_cfg7 <= mem_wdata;
 				6'h33: core_cfg8 <= mem_wdata;
+				6'h34: pi_ctrl <= mem_wdata[15:0];
 				6'h12: post_code <= mem_wdata[7:0];
 				6'h18: begin burst_n <= mem_wdata[9:0]; bidx <= 0; bout_v <= 0; bcrc <= 0; end
 				6'h1B: video_cfg <= mem_wdata[15:0];
@@ -422,6 +454,11 @@ always @(posedge clk) begin
 				6'h2D: mem_rdata_io <= core_cfg2;
 				6'h2E: mem_rdata_io <= core_cfg3;
 				6'h2F: mem_rdata_io <= core_cfg4;
+				6'h34: mem_rdata_io <= {28'd0, pi_status};
+				6'h35: begin
+				           mem_rdata_io <= (prx_rp != prx_wp) ? {23'd0, 1'b1, prx_fifo[prx_rp]} : 32'd0;
+				           if (prx_rp != prx_wp) prx_rp <= prx_rp + 6'd1;
+				       end
 				6'h30: mem_rdata_io <= core_cfg5;
 				6'h28: mem_rdata_io <= core_status3;
 				6'h2A: mem_rdata_io <= {30'd0, i2c_s};

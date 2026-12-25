@@ -13,6 +13,7 @@ next/hdmi/packet_picker.sv
 next/hdmi/source_product_description_info_frame.sv
 next/hdmi/tmds_channel.sv
 next/host_soc.v
+next/pi_bridge.v
 next/next_io.v
 next/osd.v
 next/picorv32.v

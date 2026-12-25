@@ -52,6 +52,7 @@ read_verilog [list \
 	$root/next/video_c64.v \
 	$root/next/next_io.v \
 	$root/next/host_soc.v \
+	$root/next/pi_bridge.v \
 	$root/next/picorv32.v \
 	$root/next/osd.v ]
 read_verilog -sv [glob $root/next/hdmi/*.sv]

@@ -82,7 +82,14 @@ module c64_machine
 	// the 6581's filter: [1:0], [3:2] each SID's curve (0 the usual one); an offset to its cutoff
 	input   [3:0] sid_cfg,
 	input  [12:0] sid_fc_off,
-	input   [1:0] reu_cfg,       // a REU in the port (with no cartridge): 0 none, 1 512 KB, 2 2 MB
+	input   [1:0] reu_cfg,       // a REU in the port (with no cartridge): 0 none, 1 512 KB, 2 2 MB, 3 16 MB on the Pi
+	// (0.11) the 16 MB REU's memory: a byte at a time, toggle handshake (next/pi_bridge.v)
+	output reg        pi_req_t = 0,
+	input             pi_ack_t,
+	output     [23:0] pi_a,
+	output            pi_we,
+	output      [7:0] pi_d,
+	input      [15:0] pi_q,
 
 	// tape
 	output        cass_motor, cass_write,
@@ -187,16 +194,38 @@ always @(posedge clk_sys) begin
 end
 
 wire reu_oe = iof && |reu_cfg;
+wire reu_pi = reu_cfg == 2'd3;
+wire       reu_ram_go;
+reg        pi_wait = 0;
+reg  [2:0] pi_hold = 0;
+reg  [7:0] pi_byte = 8'hFF;
 reu reu
 (
-	.clk(clk_sys), .reset(reset), .cfg(reu_cfg), .wrap(reu_cfg[1]),
+	.clk(clk_sys), .reset(reset), .cfg(reu_cfg), .wrap(reu_cfg == 2'd2),
 	.dma_req(dma_req), .dma_cycle(dma_cycle), .dma_addr(dma_addr), .dma_dout(dma_dout), .dma_din(dma_din), .dma_we(dma_we),
-	.ram_cycle(ext_cycle), .ram_addr(reu_a), .ram_dout(reu_d), .ram_din(ram_q), .ram_we(reu_we),
+	.ram_cycle(reu_pi ? |pi_hold : ext_cycle), .ram_addr(reu_a), .ram_dout(reu_d), .ram_din(reu_pi ? pi_byte : ram_q), .ram_we(reu_we), .ram_go(reu_ram_go),
 	.cpu_addr(ram_a), .cpu_dout(ram_d), .cpu_din(reu_q), .cpu_we(ram_we), .cpu_cs(iof),
 	.irq(reu_irq)
 );
 // the REU's own memory access: once in each of the C64's cycles while it has the bus
-wire reu_go = cyc == 5'd4 && dma_req && !x_ce;
+wire reu_go = cyc == 5'd4 && dma_req && !x_ce && !reu_pi;
+
+// (0.11) 16 MB: the memory is the Pi's.  The REU says when it starts an access
+// (ram_go); the byte goes to or comes from the bridge, however long that
+// takes (the C64's processor is stopped for the whole transfer anyway), and
+// the REU then gets its five clocks of "cycle" with the byte.
+assign pi_a  = reu_a[23:0];
+assign pi_we = reu_we;
+assign pi_d  = reu_d;
+always @(posedge clk_sys) begin
+	if (pi_hold != 0) pi_hold <= pi_hold - 3'd1;
+	if (reu_pi && reu_ram_go) begin pi_req_t <= ~pi_req_t; pi_wait <= 1; end
+	else if (pi_wait && pi_ack_t == pi_req_t) begin
+		pi_wait <= 0;
+		pi_byte <= reu_a[0] ? pi_q[7:0] : pi_q[15:8];
+		pi_hold <= 3'd5;
+	end
+end
 
 // where the C64's byte is: in the cartridge's GeoRAM, ROM or RAM, else in a
 // ROM of the C64's or its RAM
