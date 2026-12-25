@@ -15,6 +15,7 @@ Checked:
 - tools/loop_check.ys: 0 loops. tools/elab_check.py (top level): no errors. sim/menu: the new lines.
 - Estimate: the OPL2 about 1,220 LUTs (Yosys, with its shift registers), 1 DSP: about 17,900 LUTs (86 %) by Vivado's count of 0.12. Timing had 0.08 ns to spare before it: the build may not meet timing.
 - Not checked: the clock chip itself (the bench has none), an OPL2 program, NTSC.
+- **0.13 built in Vivado 2026.2 on 25 Dec 2026** (Tyke asked for the build): bitstream made, timing met (WNS +0.212 ns, WHS +0.036 ns: better than 0.12's), 17,326 LUTs (83 %), 31 block RAM tiles, 31 DSPs; none of Synth 8-605, 8-85, 8-9926; release\ZXNEXT-C64 v0.13.zip. Not yet tried on a Next.
 
 ## 0.12 (25 Dec 2026): the first build since 0.3 found a loop of logic
 - 0.11 in Vivado (Tyke asked for the build, 25 Dec): synthesis, placing and routing passed, timing met (+0.266 ns), 16,639 LUTs (80 %; the estimate said 75 to 78 %), 30 block RAM tiles, 30 DSPs, none of Synth 8-605, 8-85, 8-9926. Then write_bitstream stopped: DRC LUTLP-1, seven LUTs in a combinational loop.
