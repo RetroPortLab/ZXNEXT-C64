@@ -9,6 +9,7 @@ A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.3 was
 - Found again with Yosys (tools/loop_check.ys: `scc` on the flattened machine): 1 loop before, 0 after. To run before every build from now on; it covers c64_machine, not the shell or the drive.
 - The first try at the build stopped in seconds: fw/hex still said 0.10 (copied before VERSION was changed). build.tcl's check caught it. The firmware is to be rebuilt after VERSION changes, not before.
 - Checked: sim/cart (8 KB, Magic Desk, EasyFlash) as before; elab check.
+- **0.12 built in Vivado 2026.2 on 25 Dec 2026** (Tyke asked for the build): bitstream made, timing met (WNS +0.080 ns, WHS +0.048 ns), 16,644 LUTs (80 %), 30 block RAM tiles, 30 DSPs; none of Synth 8-605, 8-85, 8-9926; release\ZXNEXT-C64 v0.12.zip made. Not yet tried on a Next. Timing is close: the next additions may need care.
 
 ## 0.11 (25 Dec 2026, not yet built): a 16 MB REU with its memory on the Pi
 - next/pi_bridge.v and pi/piram.c are NEXTAmiga's Pi memory link, both unchanged (the bridge's pager is tied off). The Pi header's pins are in the top level and the constraints (as NEXTAtariTT's: pull-downs on GPIO 14, 24, 25).
