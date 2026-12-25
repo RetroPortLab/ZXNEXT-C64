@@ -2,6 +2,14 @@
 
 A Commodore 64 for the ZX Spectrum Next KS3. By Tyke (Retro Port Lab). **0.3 was built in Vivado 2026.2 on 24 Dec 2026: timing met (worst slack +0.197 ns), 11,237 LUTs (54 %), 24.5 block RAM tiles, 24 DSPs, DRC with no errors; corever reads 0.03.00. It is on the Next's SD card (E:\\machines\\nextc64). Not yet tried on a Next.** (0.2 stopped in Vivado at once: a `default_nettype none in sid_dac.sv.) The Next already has an official C64 core; this one is from MiSTer's (MiSTer-devel/C64_MiSTer ba3d793, 18 Dec 2026), and is installed in \machines\nextc64 so as not to touch another's folder.
 
+## 0.12 (25 Dec 2026): the first build since 0.3 found a loop of logic
+- 0.11 in Vivado (Tyke asked for the build, 25 Dec): synthesis, placing and routing passed, timing met (+0.266 ns), 16,639 LUTs (80 %; the estimate said 75 to 78 %), 30 block RAM tiles, 30 DSPs, none of Synth 8-605, 8-85, 8-9926. Then write_bitstream stopped: DRC LUTLP-1, seven LUTs in a combinational loop.
+- The loop, in since 0.7: MiSTer's cartridge.v, type 54, tests the address (addr_in[15:13]) to force Ultimax mode, and fpga64_buslogic's address for the VIC depends on Ultimax mode. Quartus only warns of such a loop; Vivado refuses.
+- Fix: that one test goes through a register (kbb_top). Nothing else changed.
+- Found again with Yosys (tools/loop_check.ys: `scc` on the flattened machine): 1 loop before, 0 after. To run before every build from now on; it covers c64_machine, not the shell or the drive.
+- The first try at the build stopped in seconds: fw/hex still said 0.10 (copied before VERSION was changed). build.tcl's check caught it. The firmware is to be rebuilt after VERSION changes, not before.
+- Checked: sim/cart (8 KB, Magic Desk, EasyFlash) as before; elab check.
+
 ## 0.11 (25 Dec 2026, not yet built): a 16 MB REU with its memory on the Pi
 - next/pi_bridge.v and pi/piram.c are NEXTAmiga's Pi memory link, both unchanged (the bridge's pager is tied off). The Pi header's pins are in the top level and the constraints (as NEXTAtariTT's: pull-downs on GPIO 14, 24, 25).
 - rtl/c64/reu.v: one line more, `ram_go` (an access of its RAM starts). With reu_cfg 3 c64_machine sends each byte to the bridge and gives the REU its "cycle" when the answer is back; the C64's processor is stopped for the transfer anyway. A REU byte is half of a Pi word (even address the high byte).

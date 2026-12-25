@@ -68,6 +68,13 @@ reg        IOE_wr_ena;
 reg        IOF_wr_ena;
 
 reg        force_ultimax;
+// NEXTC64 0.12: the address's test for type 54 goes through a register.  With
+// addr_in[15:13] used directly, the address made Ultimax mode and Ultimax mode
+// made the address (the VIC's, in fpga64_buslogic): a loop of logic, which
+// Vivado will not make a bitstream of.  The address stands for many clocks
+// before the C64 uses the memory, so one clock later changes nothing else.
+reg        kbb_top;
+always @(posedge clk32) kbb_top <= addr_in[15:13] == 3'b111;
 reg [24:0] addr_out;
 reg        exrom_overide;
 reg        game_overide;
@@ -856,7 +863,7 @@ always @* begin
 					IOE_rd = 1;
 					IO_data = (!addr_in[7:1]) ? {bank_hi[2], reu_map, 1'b0, bank_hi[1:0], 1'b0, allow_bank, 1'b0} : 8'h00;
 				end
-			54: if(rom_kbb && addr_in[15:13] == 3'b111 && !mem_write) begin
+			54: if(rom_kbb && kbb_top && !mem_write) begin
 					force_ultimax = 1;
 					addr_out[24:13] = get_bank(2, 0);
 				end
